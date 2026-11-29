@@ -1,0 +1,262 @@
+import { describe, expect, test } from 'bun:test';
+import { createEntryRunner, type EntryPanel, type EntryRunnerIo, type SocketLike, type TickSubs } from '../entry-runner';
+
+const gen = (seed: number) => {
+    let a = seed;
+    let last = -1;
+    return (rule: number | null): number => {
+        a = (a * 1103515245 + 12345) & 0x7fffffff;
+        let d = (a >> 8) % 10;
+        if (rule !== null && last === 5) d = rule;
+        last = d;
+        return d;
+    };
+};
+const digitsOf = (n: number, seed: number, rule: number | null) => {
+    const g = gen(seed);
+    return Array.from({ length: n }, () => g(rule));
+};
+// quotes with 2 decimals whose last digit is the wanted digit
+const quote = (d: number, i = 0) => Number(`100${i % 10}.${(i % 9) + 1}${d}`);
+
+const setup = (over: Partial<EntryRunnerIo> = {}) => {
+    const sent: string[] = [];
+    const logs: string[] = [];
+    const panels: (EntryPanel | null)[] = [];
+    let trades = 0;
+    let clock = 0;
+    const ws: SocketLike = { readyState: 1, send: d => sent.push(d) };
+    let subs: TickSubs = { ws: null, symbols: new Set() };
+    const flags = { enabled: true, strict: false };
+    const io: EntryRunnerIo = {
+        ws: () => ws,
+        subs: () => subs,
+        setSubs: s => {
+            subs = s;
+        },
+        symbol: () => 'R_100',
+        duration: () => 1,
+        enabled: () => flags.enabled,
+        strict: () => flags.strict,
+        log: m => logs.push(m),
+        name: s => s,
+        trade: () => {
+            trades += 1;
+        },
+        setPanel: next => {
+            const prev = panels[panels.length - 1] ?? null;
+            panels.push(typeof next === 'function' ? next(prev) : next);
+        },
+        now: () => clock,
+        ...over,
+    };
+    const runner = createEntryRunner(io);
+    const history = (digits: number[], epochStart = 1000) => ({
+        echo_req: { ticks_history: 'R_100' },
+        history: { prices: digits.map((d, i) => quote(d, i)), times: digits.map((_, i) => epochStart + i) },
+        pip_size: 2,
+    });
+    return {
+        runner,
+        sent,
+        logs,
+        panels,
+        flags,
+        trades: () => trades,
+        advance: (ms: number) => {
+            clock += ms;
+        },
+        subs: () => subs,
+        history,
+    };
+};
+
+// A market whose habit is: right after a 5, the next digit is 9 (so Over 4 wins). Entry digit should be 5.
+const HABIT = digitsOf(2000, 7, 9);
+let epoch = 5000;
+const tick = (d: number) => ({ symbol: 'R_100', epoch: ++epoch, quote: quote(d, epoch), pip_size: 2 });
+
+describe('entry runner: arm and wait', () => {
+    test('asks for history once, subscribes, and holds the trade', () => {
+        const t = setup();
+        expect(t.runner.arm('OVER', 4, 1)).toBe(true);
+        expect(t.runner.arm('OVER', 4, 1)).toBe(true); // armed again: no second request
+        expect(t.sent).toHaveLength(1);
+        const req = JSON.parse(t.sent[0]);
+        expect(req.ticks_history).toBe('R_100');
+        expect(req.subscribe).toBe(1);
+        expect(req.count).toBeGreaterThan(1000);
+        expect(t.subs().symbols.has('R_100')).toBe(true);
+        expect(t.trades()).toBe(0);
+        expect(t.runner.waiting).toBe(true);
+        expect(t.logs.filter(l => l.includes('Waiting for the entry digit'))).toHaveLength(1);
+    });
+    test('does not subscribe twice when the market already streams', () => {
+        const t = setup();
+        t.subs().symbols.add('R_100');
+        t.subs().ws = { readyState: 1, send: () => {} }; // a different socket: book is reset, then subscribe is ours
+        t.runner.arm('OVER', 4, 1);
+        expect(JSON.parse(t.sent[0]).subscribe).toBe(1);
+        const t2 = setup();
+        const ws = { readyState: 1, send: (d: string) => t2.sent.push(d) };
+        const t3 = setup({ ws: () => ws, subs: () => ({ ws, symbols: new Set(['R_100']) }) });
+        t3.runner.arm('OVER', 4, 1);
+        expect(JSON.parse(t3.sent[0] ?? '{}').subscribe).toBeUndefined();
+    });
+    test('never holds a trade that has no digit entry, when the switch is off, or without a socket', () => {
+        const t = setup();
+        expect(t.runner.arm('RISE', 0, 1)).toBe(false);
+        expect(t.runner.arm('OVER', 9, 1)).toBe(false);
+        t.flags.enabled = false;
+        expect(t.runner.arm('OVER', 4, 1)).toBe(false);
+        expect(t.sent).toHaveLength(0);
+        const closed = setup({ ws: () => ({ readyState: 3, send: () => {} }) });
+        expect(closed.runner.arm('OVER', 4, 1)).toBe(false);
+        const none = setup({ ws: () => null });
+        expect(none.runner.arm('OVER', 4, 1)).toBe(false);
+    });
+});
+
+describe('entry runner: fires on the entry digit', () => {
+    test('waits through other digits and fires on the entry digit, once', () => {
+        const t = setup();
+        t.runner.arm('OVER', 4, 1);
+        expect(t.runner.onHistory(t.history(HABIT))).toBe(true);
+        for (const d of [1, 2, 3, 7, 0]) t.runner.onTick(tick(d));
+        expect(t.trades()).toBe(0);
+        t.runner.onTick(tick(5));
+        expect(t.trades()).toBe(1);
+        expect(t.runner.waiting).toBe(false);
+        t.runner.onTick(tick(5)); // nothing is armed now
+        expect(t.trades()).toBe(1);
+        expect(t.logs.some(l => l.includes('Entry digit 5 printed'))).toBe(true);
+        const last = t.panels[t.panels.length - 1];
+        expect(last?.phase).toBe('entered');
+        expect(last?.entry?.digit).toBe(5);
+    });
+    test('ignores ticks already inside the history and ticks of other markets', () => {
+        const t = setup();
+        t.runner.arm('OVER', 4, 1);
+        t.runner.onHistory(t.history(HABIT, 1000)); // last epoch 2999
+        t.runner.onTick({ symbol: 'R_100', epoch: 2999, quote: quote(5), pip_size: 2 });
+        t.runner.onTick({ symbol: 'R_50', epoch: 9999, quote: quote(5), pip_size: 2 });
+        expect(t.trades()).toBe(0);
+        t.runner.onTick(tick(5));
+        expect(t.trades()).toBe(1);
+    });
+    test('Strict stands aside when no digit holds up, and says so at most every 30 s', () => {
+        const t = setup();
+        t.flags.strict = true;
+        t.runner.arm('OVER', 4, 1);
+        t.runner.onHistory(t.history(digitsOf(2000, 11, null))); // pure noise
+        let fired = 0;
+        for (let i = 0; i < 40; i++) {
+            t.runner.onTick(tick(i % 10));
+            fired = t.trades();
+        }
+        // noise may still produce a leading digit; if it did not, nothing fires and the log says so
+        if (fired === 0) {
+            expect(t.logs.filter(l => l.includes('Strict is on')).length).toBe(1);
+            t.advance(31_000);
+            t.runner.onTick(tick(3));
+            expect(t.logs.filter(l => l.includes('Strict is on')).length).toBe(2);
+        }
+    });
+    test('Strict off uses the best digit even when it only reads weak', () => {
+        const t = setup();
+        t.runner.arm('OVER', 4, 1);
+        t.runner.onHistory(t.history(digitsOf(2000, 11, null)));
+        let fired = false;
+        for (let i = 0; i < 200 && !fired; i++) {
+            t.runner.onTick(tick(i % 10));
+            fired = t.trades() > 0;
+        }
+        expect(fired).toBe(true);
+    });
+});
+
+describe('entry runner: when the lab cannot read the market', () => {
+    test('empty, junk or too-short history sends that one trade without the digit and says why', () => {
+        for (const bad of [
+            { echo_req: { ticks_history: 'R_100' }, history: { prices: [], times: [] }, pip_size: 2 },
+            { echo_req: { ticks_history: 'R_100' }, history: { prices: ['x', 'y'], times: [1, 2] }, pip_size: 2 },
+            { echo_req: { ticks_history: 'R_100' }, history: { prices: [1.23, 1.24, 1.25], times: [1, 2, 3] }, pip_size: 2 },
+        ]) {
+            const t = setup();
+            t.runner.arm('OVER', 4, 1);
+            expect(t.runner.onHistory(bad)).toBe(true);
+            expect(t.trades()).toBe(1);
+            expect(t.logs.some(l => l.includes('Entry digit unavailable'))).toBe(true);
+            expect(t.runner.arm('OVER', 4, 1)).toBe(false); // the rest of the run trades without it
+            expect(t.sent).toHaveLength(1);
+        }
+    });
+    test('a refused history request frees the wait and asks again next time', () => {
+        const t = setup();
+        t.runner.arm('OVER', 4, 1);
+        expect(t.runner.onHistoryError({ ticks_history: 'R_100' }, 'rate limit')).toBe(true);
+        expect(t.trades()).toBe(1);
+        expect(t.subs().symbols.has('R_100')).toBe(false);
+        expect(t.runner.arm('OVER', 4, 1)).toBe(true);
+        expect(t.sent).toHaveLength(2);
+    });
+    test('messages that are not this runner\'s are left alone', () => {
+        const t = setup();
+        expect(t.runner.onHistory(t.history(HABIT))).toBe(false); // nothing requested yet
+        expect(t.runner.onHistoryError({ ticks_history: 'R_100' }, 'x')).toBe(false);
+        t.runner.arm('OVER', 4, 1);
+        expect(t.runner.onHistory({ echo_req: { ticks_history: 'R_50' }, history: { prices: [1], times: [1] } })).toBe(false);
+        expect(t.runner.onHistoryError({ ticks_history: 'R_50' }, 'x')).toBe(false);
+        expect(t.runner.onHistoryError(undefined, 'x')).toBe(false);
+    });
+});
+
+describe('entry runner: results, stop and scan', () => {
+    test('a settled trade goes back to the lab; stop drops the wait and keeps the panel', () => {
+        const t = setup();
+        t.runner.arm('OVER', 4, 1);
+        t.runner.onHistory(t.history(HABIT));
+        t.runner.onTick(tick(5));
+        t.runner.record(false);
+        t.runner.record(false); // nothing in flight any more: ignored
+        t.runner.arm('OVER', 4, 1);
+        expect(t.runner.waiting).toBe(true);
+        t.runner.disarm();
+        t.runner.stopped();
+        expect(t.runner.waiting).toBe(false);
+        expect(t.panels[t.panels.length - 1]?.phase).toBe('idle');
+    });
+    test('a trade that went out without a digit does not count against one', () => {
+        const t = setup();
+        t.runner.arm('OVER', 4, 1);
+        t.runner.onHistory(t.history(HABIT));
+        t.runner.onTick(tick(5));
+        t.runner.clearUsed();
+        const before = t.logs.length;
+        t.runner.record(false);
+        expect(t.logs.length).toBe(before);
+    });
+    test('release forgets the feed so the next wait asks for fresh history', () => {
+        const t = setup();
+        t.runner.arm('OVER', 4, 1);
+        t.runner.release();
+        t.runner.disarm();
+        t.runner.arm('OVER', 4, 1);
+        expect(t.sent).toHaveLength(2);
+    });
+    test('a scan comes back with the signal\'s entry digit and fills the panel', () => {
+        const t = setup();
+        const entry = t.runner.scan('R_100', 'OVER', 4, HABIT);
+        expect(entry?.digit).toBe(5);
+        expect(t.panels[t.panels.length - 1]?.phase).toBe('signal');
+        expect(t.panels[t.panels.length - 1]?.headline).toContain('Run waits for a 5');
+        expect(t.logs.some(l => l.includes('Entry digit 5'))).toBe(true);
+        expect(t.runner.scan('R_100', 'EVEN', 0, HABIT)).not.toBeNull();
+        expect(t.runner.scan('R_100', 'OVER', 4, HABIT.slice(0, 50))).toBeNull();
+        expect(t.panels[t.panels.length - 1]).toBeNull();
+        expect(t.runner.scan('R_100', 'RISE', 0, HABIT)).toBeNull();
+        expect(t.runner.scan('R_100', 'OVER', 4, undefined)).toBeNull();
+        t.flags.enabled = false;
+        expect(t.runner.scan('R_100', 'OVER', 4, HABIT)).toBeNull();
+    });
+});

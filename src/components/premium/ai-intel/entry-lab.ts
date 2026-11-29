@@ -141,9 +141,14 @@ export const readOutcomes = (
     return { n, rate, z, checkN, checkRate: checkN ? cw / checkN : 0, cold };
 };
 
+/** What the lab needs to know about a contract: its name, the digits that win it, and the fair win rate. */
+export type LabSpec = Pick<ScanSpec, 'label' | 'winners' | 'fair'>;
+/** Turns a contract into its spec. Apex Intel's own resolver reads the six Over / Under contracts; Overlord passes a wider one. */
+export type SpecResolver = (contract: { side: string; param: number }) => LabSpec | undefined;
+
 type Pending = { digit: number; due: number };
 type Combo = {
-    spec: ScanSpec;
+    spec: LabSpec;
     duration: number;
     ledger: number[][];
     pending: Pending[];
@@ -168,9 +173,11 @@ const specOf = (contract: { side: string; param: number }): ScanSpec | undefined
 export class EntryDigitLab {
     readonly params: LabParams;
     private markets = new Map<string, Market>();
+    private readonly resolve: SpecResolver;
 
-    constructor(params: Partial<LabParams> = {}) {
+    constructor(params: Partial<LabParams> = {}, resolve: SpecResolver = specOf) {
         this.params = { ...LAB_DEFAULTS, ...params };
+        this.resolve = resolve;
     }
 
     has(market: string): boolean {
@@ -225,7 +232,7 @@ export class EntryDigitLab {
         c.pending.push({ digit, due: tick + c.duration });
     }
 
-    private combo(m: Market, spec: ScanSpec, duration: number): Combo {
+    private combo(m: Market, spec: LabSpec, duration: number): Combo {
         const key = `${spec.label}|${duration}`;
         const found = m.combos.get(key);
         if (found) return found;
@@ -283,7 +290,7 @@ export class EntryDigitLab {
      */
     choose(market: string, contract: { side: string; param: number }, duration: number): LabChoice | null {
         const m = this.markets.get(market);
-        const spec = specOf(contract);
+        const spec = this.resolve(contract);
         if (!m || !spec || m.digits.length < this.params.minTicks) return null;
         const c = this.combo(m, spec, clamp(Math.round(duration) || 1, 1, 10));
         if (c.cache && c.cache.version === m.version) return c.cache.value;
@@ -338,7 +345,7 @@ export class EntryDigitLab {
     /** All ten digits of a contract on a market, for the page. Reads the same state `choose` uses. */
     view(market: string, contract: { side: string; param: number }, duration: number): LabView | null {
         const m = this.markets.get(market);
-        const spec = specOf(contract);
+        const spec = this.resolve(contract);
         if (!m || !spec || m.digits.length < this.params.minTicks) return null;
         const c = this.combo(m, spec, clamp(Math.round(duration) || 1, 1, 10));
         this.choose(market, contract, duration); // keeps the digit in use current
@@ -366,7 +373,7 @@ export class EntryDigitLab {
         won: boolean
     ): string | null {
         const m = this.markets.get(market);
-        const spec = specOf(contract);
+        const spec = this.resolve(contract);
         if (!m || !spec || !Number.isInteger(digit) || digit < 0 || digit > 9) return null;
         const c = this.combo(m, spec, clamp(Math.round(duration) || 1, 1, 10));
         if (won) {

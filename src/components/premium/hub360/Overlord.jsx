@@ -14,6 +14,7 @@ import { legacyPercentage } from '../overlord-engine/legacy';
 import { assessParity, PARITY_ASSESS_MS } from '../overlord-engine/parity-assess';
 import { legacyParityPct } from '../overlord-engine/parity-engine';
 import { assessRiseFall, RF_ASSESS_MS } from '../overlord-engine/rise-fall-run';
+import { createEntryRunner } from '../overlord-engine/entry-runner';
 import { EVIDENCE_MIN, EVIDENCE_WINDOW } from '../overlord-engine/evidence';
 import { getHub360AuthContext, getHub360AuthenticatedUrl } from './auth360';
 import { digitOfQuote, freshVh, normalizeVh, tradeWins, vhAfterReal, vhAfterVirtual } from './oracle/trade-plan';
@@ -144,6 +145,41 @@ const Overlord = () => {
     rfStyleRef.current = rfStyle;
     const noReversalRef = useRef(false); // the last Rise/Fall scan found no signal (no reversal point, or no evidence in the latest ticks): Run does not trade it
     const noEvidenceRef = useRef(false); // the last Even/Odd scan only found a market whose latest digits do not show the side dominating: Run does not trade it
+
+    // Entry digit: every digit signal comes with one, and while it is on Run waits for it before each trade (see entryRunnerRef below).
+    const [useEntryDigit, setUseEntryDigitState] = useState(() => {
+        try {
+            return window.localStorage.getItem('overlord_entry_digit') !== '0';
+        } catch {
+            return true;
+        }
+    });
+    const setUseEntryDigit = on => {
+        setUseEntryDigitState(on);
+        try {
+            window.localStorage.setItem('overlord_entry_digit', on ? '1' : '0');
+        } catch {}
+    };
+    const [entryStrict, setEntryStrictState] = useState(() => {
+        try {
+            return window.localStorage.getItem('overlord_entry_strict') === '1';
+        } catch {
+            return false;
+        }
+    });
+    const setEntryStrict = on => {
+        setEntryStrictState(on);
+        try {
+            window.localStorage.setItem('overlord_entry_strict', on ? '1' : '0');
+        } catch {}
+    };
+    const useEntryDigitRef = useRef(useEntryDigit);
+    useEntryDigitRef.current = useEntryDigit;
+    const entryStrictRef = useRef(entryStrict);
+    entryStrictRef.current = entryStrict;
+    const [entryPanel, setEntryPanel] = useState(null); // what the Entry Digit Lab panel shows, null: nothing to show
+    const entryRunnerRef = useRef(null); // Run's wait for the entry digit (overlord-engine/entry-runner.ts), built once below
+    const durationRef = useRef('1');
 
     const [symbol, setSymbol] = useState('1HZ10V'); // v2.3: a market is always selected, Find Market only suggests a better one
     const [contractType, setContractType] = useState('EVEN');
@@ -424,6 +460,7 @@ const Overlord = () => {
             subs.ws.send(JSON.stringify({ forget_all: 'ticks' }));
         }
         tickSubsRef.current = { ws: null, symbols: new Set() };
+        entryRunnerRef.current?.release(); // the entry digit's live feed went with the tick streams: the next wait reads fresh history
     }, []);
 
     const stopTradingBot = useCallback(
@@ -435,6 +472,8 @@ const Overlord = () => {
             runIdRef.current += 1; // any proposal already asked for now belongs to a finished run
             pendingProposalRef.current = false;
             speedGateRef.current = false;
+            entryRunnerRef.current?.disarm(); // a trade waiting for its entry digit is dropped with the run
+            entryRunnerRef.current?.stopped();
             if (rateLimitTimerRef.current) {
                 window.clearTimeout(rateLimitTimerRef.current);
                 rateLimitTimerRef.current = null;
@@ -577,6 +616,7 @@ const Overlord = () => {
                 virtualTimerRef.current = null;
             }
             const won = tradeWins(v.type, v.barrier, digit);
+            entryRunnerRef.current?.record(won); // the paper result counts against the entry digit like a real one
             pushPaper({
                 ...v.row,
                 is_sold: 1,
@@ -604,6 +644,30 @@ const Overlord = () => {
         },
         [pushPaper, releaseTicks]
     );
+
+    // ------------------ ENTRY DIGIT ------------------
+    // Run's wait for the entry digit lives in overlord-engine/entry-runner.ts (tested there with a fake socket). The page hands it the
+    // trading socket, the market and what to do when the digit prints. It is built once and reads everything through refs, so the
+    // memoised socket handlers always reach the same runner. Rise/Fall and Matches/Differs have no digit entry and are never held back.
+    durationRef.current = duration;
+    if (!entryRunnerRef.current) {
+        entryRunnerRef.current = createEntryRunner({
+            ws: () => wsRef.current,
+            subs: () => tickSubsRef.current,
+            setSubs: subs => {
+                tickSubsRef.current = subs;
+            },
+            symbol: () => symbolRef.current,
+            duration: () => Math.max(1, parseInt(durationRef.current, 10) || 1),
+            enabled: () => useEntryDigitRef.current,
+            strict: () => entryStrictRef.current,
+            log: message => logMessage(message),
+            name: id => symbolNames[id] || id,
+            trade: () => requestProposalRef.current?.({ skipDelay: true, entryHit: true }),
+            setPanel: setEntryPanel,
+            now: () => Date.now(),
+        });
+    }
 
     const requestProposal = useCallback(
         opts => {
@@ -673,6 +737,14 @@ const Overlord = () => {
             const activePrediction = isRecovering ? recoveryPredictionRef.current : predictionDigitRef.current;
             const parsedDuration = Math.max(1, parseInt(duration, 10) || 1);
 
+            // Entry digit: with it on, a digit trade waits here for its entry digit to print on the live feed, paper trades too.
+            // The tick that prints it calls this again with entryHit, which skips this wait (and the Slow-mode delay it already served).
+            if (!(opts && opts.entryHit)) {
+                const entryBarrier = activeType === 'OVER' || activeType === 'UNDER' ? parseInt(activePrediction, 10) : 0;
+                if (entryRunnerRef.current?.arm(activeType, entryBarrier, parsedDuration)) return;
+                entryRunnerRef.current?.clearUsed(); // this trade has no entry digit, so its result must not count against one
+            }
+
             // Virtual Hook: while it is paper time, the same pick is traded on paper and nothing is bought.
             if (
                 vhOnRef.current &&
@@ -727,8 +799,13 @@ const Overlord = () => {
 
             if (data.msg_type === 'tick') {
                 onVirtualTick(data.tick);
+                entryRunnerRef.current?.onTick(data.tick); // the live digit the entry wait is watching for
                 return;
             }
+
+            // The entry digit's own history request: its answer and its errors never reach the trade logic below.
+            if (data.msg_type === 'history' && entryRunnerRef.current?.onHistory(data)) return;
+            if (data.error && entryRunnerRef.current?.onHistoryError(data.echo_req, data.error.message)) return;
 
             if (data.msg_type === 'authorize') {
                 if (!isAuthorizedRef.current) {
@@ -1099,6 +1176,7 @@ const Overlord = () => {
                 lastProcessedContractIdRef.current = contractKey;
                 totalProfitRef.current += profit;
                 lastTradeWasLossRef.current = profit <= 0;
+                entryRunnerRef.current?.record(profit > 0); // the result goes back to the entry digit's lab
 
                 if (vhOnRef.current && DIGIT_TYPES.includes(contractTypeRef.current)) {
                     const step = vhAfterReal(vhStateRef.current, profit > 0, vhConfigRef.current);
@@ -1437,6 +1515,7 @@ const Overlord = () => {
         activeContractsRef.current.clear();
         pendingProposalRef.current = false; // Clear pending flag on fresh start
         speedGateRef.current = false;
+        entryRunnerRef.current?.disarm(); // a new run waits for its own entry digit, from fresh history
         // The hook opens on paper (like Sentinel AI's) and goes to real money by its own return rule.
         vhStateRef.current =
             vhOnRef.current && DIGIT_TYPES.includes(contractTypeRef.current)
@@ -1821,6 +1900,7 @@ const Overlord = () => {
         setAnalysisStarted(true);
         setScannedHistory([]);
         setStrongestSignal(null);
+        if (!isRunningRef.current) setEntryPanel(null); // a new scan: the last signal's entry digit no longer applies
         logMessage(
             smartContract ? '🚀 Advanced scan: engine picks market, side and barrier...' : '🚀 Advanced scan...'
         );
@@ -1886,12 +1966,15 @@ const Overlord = () => {
                 setTradeType(best.side);
             }
             setContractType(best.side);
+            // The signal comes with its entry digit, worked out from the history this scan already holds.
+            const entry = entryRunnerRef.current?.scan(best.symbol, best.side, best.barrier, series[best.symbol]?.digits) ?? null;
             setStrongestSignal({
                 id: best.symbol,
                 name: symbolNames[best.symbol],
                 confidence: Number(best.legacyPct ?? 0).toFixed(1),
                 engine: best,
                 legacyOnly: scan.legacyOnly,
+                entry,
             });
             logMessage(`✅ ${best.tier}: ${symbolNames[best.symbol]} ${best.label} (score ${best.score})`);
             try {
@@ -1936,6 +2019,7 @@ const Overlord = () => {
         setAnalysisStarted(true);
         setScannedHistory([]);
         setStrongestSignal(null);
+        if (!isRunningRef.current) setEntryPanel(null); // a new scan: the last signal's entry digit no longer applies
         logMessage(
             smartContract
                 ? '🚀 Parity scan: Precision Parity picks market and side...'
@@ -1999,12 +2083,14 @@ const Overlord = () => {
             setSymbol(best.symbol);
             if (smartContract) setTradeType(best.side);
             setContractType(best.side);
+            const entry = entryRunnerRef.current?.scan(best.symbol, best.side, 0, series[best.symbol]?.digits) ?? null;
             setStrongestSignal({
                 id: best.symbol,
                 name: symbolNames[best.symbol],
                 confidence: Number(best.legacyPct ?? 0).toFixed(1),
                 engine: best,
                 legacyOnly: scan.legacyOnly,
+                entry,
             });
             logMessage(
                 best.thin
@@ -2041,6 +2127,10 @@ const Overlord = () => {
                     legacyOnly: false,
                     watchOnly: true,
                     blockedByEvidence: watchBlocked,
+                    // A market Run will not trade gets no entry digit.
+                    entry: watchBlocked
+                        ? null
+                        : (entryRunnerRef.current?.scan(watch.symbol, watch.side, 0, series[watch.symbol]?.digits) ?? null),
                 });
             }
             const wanted = smartContract ? 'Even or Odd' : side === 'EVEN' ? 'Even' : 'Odd';
@@ -2396,6 +2486,38 @@ const Overlord = () => {
                     </div>
 
                     {DIGIT_TYPES.includes(tradeType) && (
+                        <div className='st-recovery-dashboard-row ovl-vh-row ovl-entry-row'>
+                            <div className='st-recovery-cell toggle-cell'>
+                                <label className='st-switch'>
+                                    <input
+                                        type='checkbox'
+                                        aria-label='Entry digit'
+                                        checked={useEntryDigit}
+                                        onChange={e => setUseEntryDigit(e.target.checked)}
+                                        disabled={isRunning}
+                                    />
+                                    <span className='st-slider'></span>
+                                </label>
+                                <span className='st-cell-title'>ENTRY DIGIT</span>
+                            </div>
+                            {useEntryDigit && (
+                                <label className='ovl-smart-toggle'>
+                                    <input
+                                        type='checkbox'
+                                        aria-label='Strict entry digit'
+                                        checked={entryStrict}
+                                        onChange={e => setEntryStrict(e.target.checked)}
+                                        disabled={isRunning}
+                                    />
+                                    <span>
+                                        Strict: stand aside while no digit holds up. Off: the best digit is used and
+                                        labelled weak.
+                                    </span>
+                                </label>
+                            )}
+                        </div>
+                    )}
+                    {DIGIT_TYPES.includes(tradeType) && (
                         <div className='st-recovery-dashboard-row ovl-vh-row'>
                             <div className='st-recovery-cell toggle-cell'>
                                 <label className='st-switch'>
@@ -2720,6 +2842,18 @@ const Overlord = () => {
                                     <li key={i}>{reason}</li>
                                 ))}
                             </ul>
+                            {strongestSignal.entry && (
+                                <div className={`ovl-entry-chip is-${strongestSignal.entry.strength}`}>
+                                    <span className='ovl-entry-chip-label'>🎯 ENTRY DIGIT</span>
+                                    <b className='ovl-entry-chip-digit'>{strongestSignal.entry.digit}</b>
+                                    <span className='ovl-entry-chip-note'>
+                                        {strongestSignal.entry.strength === 'weak'
+                                            ? 'weak: a timing choice, not an edge'
+                                            : strongestSignal.entry.strength}
+                                        {' · Run waits for it'}
+                                    </span>
+                                </div>
+                            )}
                             <div className='sh-res-footer'>
                                 <span className='sh-res-status'>
                                     {strongestSignal.engine.vetoed
@@ -2763,6 +2897,43 @@ const Overlord = () => {
                         </div>
                     )}
                 </div>
+
+                {entryPanel && DIGIT_TYPES.includes(tradeType) && !analysisStarted && (
+                    <div className={`ovl-entry-lab is-${entryPanel.phase}`}>
+                        <div className='ovl-entry-head'>
+                            <span className='ovl-entry-title'>🎯 ENTRY DIGIT LAB</span>
+                            <span className='ovl-entry-sub'>
+                                {entryPanel.marketName} · {entryPanel.label}
+                            </span>
+                        </div>
+                        <div className='ovl-entry-now'>{entryPanel.headline}</div>
+                        {entryPanel.view && (
+                            <>
+                                <div className='ovl-entry-grid'>
+                                    {entryPanel.view.rows.map(r => (
+                                        <div
+                                            key={r.digit}
+                                            className={`ovl-entry-cell is-${r.state}${
+                                                entryPanel.entry && entryPanel.entry.digit === r.digit ? ' is-pick' : ''
+                                            }`}
+                                            title={`Entered right after a ${r.digit}: won ${Math.round(r.rate * 100)}% of ${r.n} (fair ${Math.round(entryPanel.view.fair * 100)}%), z ${r.z.toFixed(1)}, ${r.state}`}
+                                        >
+                                            <b>{r.digit}</b>
+                                            <span>{r.n ? `${Math.round(r.rate * 100)}%` : '-'}</span>
+                                            <i>{r.state}</i>
+                                        </div>
+                                    ))}
+                                </div>
+                                <p className='ovl-entry-foot'>
+                                    {entryPanel.view.ticks} ticks read · re-weighed on every tick, newest weighed most ·
+                                    the digit in use changed {entryPanel.view.switches} time
+                                    {entryPanel.view.switches === 1 ? '' : 's'}. This chooses when to enter; it cannot
+                                    make a contract more likely to win.
+                                </p>
+                            </>
+                        )}
+                    </div>
+                )}
             </div>
 
             <div className='st-container'>
