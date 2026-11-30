@@ -46,6 +46,25 @@
     <variable id="var_Oldest">Oldest</variable>
     <variable id="var_WinsInWindow">WinsInWindow</variable>
     <variable id="var_VWin">VWin</variable>
+    <variable id="var_RFire">RFire</variable>
+    <variable id="var_ReplayTicks">ReplayTicks</variable>
+    <variable id="var_ReplayIdx">ReplayIdx</variable>
+    <variable id="var_Digits">Digits</variable>
+    <variable id="var_RArmed">RArmed</variable>
+    <variable id="var_RWait">RWait</variable>
+    <variable id="var_RStreak">RStreak</variable>
+    <variable id="var_RLoss">RLoss</variable>
+    <variable id="var_RWins">RWins</variable>
+    <variable id="var_WinIdx">WinIdx</variable>
+    <variable id="var_Qualified">Qualified</variable>
+    <variable id="var_Market">Market</variable>
+    <variable id="var_Ticks">Ticks</variable>
+    <variable id="var_Found">Found</variable>
+    <variable id="var_MarketList">MarketList</variable>
+    <variable id="var_LastMarketIdx">LastMarketIdx</variable>
+    <variable id="var_MarketScan">MarketScan</variable>
+    <variable id="var_ScanIdx">ScanIdx</variable>
+    <variable id="var_TradeMarket">TradeMarket</variable>
   </variables>
   <block type="trade_definition" id="blk71" deletable="false" x="0" y="110">
     <statement name="TRADE_OPTIONS">
@@ -466,14 +485,165 @@
                                                                                                                                                                                       </block>
                                                                                                                                                                                     </value>
                                                                                                                                                                                     <next>
-                                                                                                                                                                                      <block type="notify" id="blk66">
-                                                                                                                                                                                        <field name="NOTIFICATION_TYPE">info</field>
-                                                                                                                                                                                        <field name="NOTIFICATION_SOUND">silent</field>
-                                                                                                                                                                                        <value name="MESSAGE">
-                                                                                                                                                                                          <block type="text" id="blk65">
-                                                                                                                                                                                            <field name="TEXT">Adaptive virtual-entry bot started</field>
+                                                                                                                                                                                      <block type="lists_create_with" id="mm232">
+                                                                                                                                                                                        <field name="VARIABLE" id="var_MarketList">MarketList</field>
+                                                                                                                                                                                        <statement name="STACK">
+                                                                                                                                                                                          <block type="lists_statement" id="mm219" movable="false">
+                                                                                                                                                                                            <value name="VALUE">
+                                                                                                                                                                                              <block type="text" id="mm206">
+                                                                                                                                                                                                <field name="TEXT">R_10</field>
+                                                                                                                                                                                              </block>
+                                                                                                                                                                                            </value>
+                                                                                                                                                                                            <next>
+                                                                                                                                                                                              <block type="lists_statement" id="mm220" movable="false">
+                                                                                                                                                                                                <value name="VALUE">
+                                                                                                                                                                                                  <block type="text" id="mm207">
+                                                                                                                                                                                                    <field name="TEXT">R_25</field>
+                                                                                                                                                                                                  </block>
+                                                                                                                                                                                                </value>
+                                                                                                                                                                                                <next>
+                                                                                                                                                                                                  <block type="lists_statement" id="mm221" movable="false">
+                                                                                                                                                                                                    <value name="VALUE">
+                                                                                                                                                                                                      <block type="text" id="mm208">
+                                                                                                                                                                                                        <field name="TEXT">R_50</field>
+                                                                                                                                                                                                      </block>
+                                                                                                                                                                                                    </value>
+                                                                                                                                                                                                    <next>
+                                                                                                                                                                                                      <block type="lists_statement" id="mm222" movable="false">
+                                                                                                                                                                                                        <value name="VALUE">
+                                                                                                                                                                                                          <block type="text" id="mm209">
+                                                                                                                                                                                                            <field name="TEXT">R_75</field>
+                                                                                                                                                                                                          </block>
+                                                                                                                                                                                                        </value>
+                                                                                                                                                                                                        <next>
+                                                                                                                                                                                                          <block type="lists_statement" id="mm223" movable="false">
+                                                                                                                                                                                                            <value name="VALUE">
+                                                                                                                                                                                                              <block type="text" id="mm210">
+                                                                                                                                                                                                                <field name="TEXT">R_100</field>
+                                                                                                                                                                                                              </block>
+                                                                                                                                                                                                            </value>
+                                                                                                                                                                                                            <next>
+                                                                                                                                                                                                              <block type="lists_statement" id="mm224" movable="false">
+                                                                                                                                                                                                                <value name="VALUE">
+                                                                                                                                                                                                                  <block type="text" id="mm211">
+                                                                                                                                                                                                                    <field name="TEXT">1HZ10V</field>
+                                                                                                                                                                                                                  </block>
+                                                                                                                                                                                                                </value>
+                                                                                                                                                                                                                <next>
+                                                                                                                                                                                                                  <block type="lists_statement" id="mm225" movable="false">
+                                                                                                                                                                                                                    <value name="VALUE">
+                                                                                                                                                                                                                      <block type="text" id="mm212">
+                                                                                                                                                                                                                        <field name="TEXT">1HZ15V</field>
+                                                                                                                                                                                                                      </block>
+                                                                                                                                                                                                                    </value>
+                                                                                                                                                                                                                    <next>
+                                                                                                                                                                                                                      <block type="lists_statement" id="mm226" movable="false">
+                                                                                                                                                                                                                        <value name="VALUE">
+                                                                                                                                                                                                                          <block type="text" id="mm213">
+                                                                                                                                                                                                                            <field name="TEXT">1HZ25V</field>
+                                                                                                                                                                                                                          </block>
+                                                                                                                                                                                                                        </value>
+                                                                                                                                                                                                                        <next>
+                                                                                                                                                                                                                          <block type="lists_statement" id="mm227" movable="false">
+                                                                                                                                                                                                                            <value name="VALUE">
+                                                                                                                                                                                                                              <block type="text" id="mm214">
+                                                                                                                                                                                                                                <field name="TEXT">1HZ30V</field>
+                                                                                                                                                                                                                              </block>
+                                                                                                                                                                                                                            </value>
+                                                                                                                                                                                                                            <next>
+                                                                                                                                                                                                                              <block type="lists_statement" id="mm228" movable="false">
+                                                                                                                                                                                                                                <value name="VALUE">
+                                                                                                                                                                                                                                  <block type="text" id="mm215">
+                                                                                                                                                                                                                                    <field name="TEXT">1HZ50V</field>
+                                                                                                                                                                                                                                  </block>
+                                                                                                                                                                                                                                </value>
+                                                                                                                                                                                                                                <next>
+                                                                                                                                                                                                                                  <block type="lists_statement" id="mm229" movable="false">
+                                                                                                                                                                                                                                    <value name="VALUE">
+                                                                                                                                                                                                                                      <block type="text" id="mm216">
+                                                                                                                                                                                                                                        <field name="TEXT">1HZ75V</field>
+                                                                                                                                                                                                                                      </block>
+                                                                                                                                                                                                                                    </value>
+                                                                                                                                                                                                                                    <next>
+                                                                                                                                                                                                                                      <block type="lists_statement" id="mm230" movable="false">
+                                                                                                                                                                                                                                        <value name="VALUE">
+                                                                                                                                                                                                                                          <block type="text" id="mm217">
+                                                                                                                                                                                                                                            <field name="TEXT">1HZ90V</field>
+                                                                                                                                                                                                                                          </block>
+                                                                                                                                                                                                                                        </value>
+                                                                                                                                                                                                                                        <next>
+                                                                                                                                                                                                                                          <block type="lists_statement" id="mm231" movable="false">
+                                                                                                                                                                                                                                            <value name="VALUE">
+                                                                                                                                                                                                                                              <block type="text" id="mm218">
+                                                                                                                                                                                                                                                <field name="TEXT">1HZ100V</field>
+                                                                                                                                                                                                                                              </block>
+                                                                                                                                                                                                                                            </value>
+                                                                                                                                                                                                                                          </block>
+                                                                                                                                                                                                                                        </next>
+                                                                                                                                                                                                                                      </block>
+                                                                                                                                                                                                                                    </next>
+                                                                                                                                                                                                                                  </block>
+                                                                                                                                                                                                                                </next>
+                                                                                                                                                                                                                              </block>
+                                                                                                                                                                                                                            </next>
+                                                                                                                                                                                                                          </block>
+                                                                                                                                                                                                                        </next>
+                                                                                                                                                                                                                      </block>
+                                                                                                                                                                                                                    </next>
+                                                                                                                                                                                                                  </block>
+                                                                                                                                                                                                                </next>
+                                                                                                                                                                                                              </block>
+                                                                                                                                                                                                            </next>
+                                                                                                                                                                                                          </block>
+                                                                                                                                                                                                        </next>
+                                                                                                                                                                                                      </block>
+                                                                                                                                                                                                    </next>
+                                                                                                                                                                                                  </block>
+                                                                                                                                                                                                </next>
+                                                                                                                                                                                              </block>
+                                                                                                                                                                                            </next>
                                                                                                                                                                                           </block>
-                                                                                                                                                                                        </value>
+                                                                                                                                                                                        </statement>
+                                                                                                                                                                                        <next>
+                                                                                                                                                                                          <block type="variables_set" id="mm234">
+                                                                                                                                                                                            <field name="VAR" id="var_LastMarketIdx">LastMarketIdx</field>
+                                                                                                                                                                                            <value name="VALUE">
+                                                                                                                                                                                              <block type="math_number" id="mm233">
+                                                                                                                                                                                                <field name="NUM">0</field>
+                                                                                                                                                                                              </block>
+                                                                                                                                                                                            </value>
+                                                                                                                                                                                            <next>
+                                                                                                                                                                                              <block type="variables_set" id="mm236">
+                                                                                                                                                                                                <field name="VAR" id="var_ReplayTicks">ReplayTicks</field>
+                                                                                                                                                                                                <value name="VALUE">
+                                                                                                                                                                                                  <block type="math_number" id="mm235">
+                                                                                                                                                                                                    <field name="NUM">60</field>
+                                                                                                                                                                                                  </block>
+                                                                                                                                                                                                </value>
+                                                                                                                                                                                                <next>
+                                                                                                                                                                                                  <block type="market_watch" id="mm238">
+                                                                                                                                                                                                    <value name="MARKETS">
+                                                                                                                                                                                                      <block type="variables_get" id="mm237">
+                                                                                                                                                                                                        <field name="VAR" id="var_MarketList">MarketList</field>
+                                                                                                                                                                                                      </block>
+                                                                                                                                                                                                    </value>
+                                                                                                                                                                                                    <next>
+                                                                                                                                                                                                      <block type="notify" id="blk66">
+                                                                                                                                                                                                        <field name="NOTIFICATION_TYPE">info</field>
+                                                                                                                                                                                                        <field name="NOTIFICATION_SOUND">silent</field>
+                                                                                                                                                                                                        <value name="MESSAGE">
+                                                                                                                                                                                                          <block type="text" id="blk65">
+                                                                                                                                                                                                            <field name="TEXT">Adaptive virtual-entry bot started</field>
+                                                                                                                                                                                                          </block>
+                                                                                                                                                                                                        </value>
+                                                                                                                                                                                                      </block>
+                                                                                                                                                                                                    </next>
+                                                                                                                                                                                                  </block>
+                                                                                                                                                                                                </next>
+                                                                                                                                                                                              </block>
+                                                                                                                                                                                            </next>
+                                                                                                                                                                                          </block>
+                                                                                                                                                                                        </next>
                                                                                                                                                                                       </block>
                                                                                                                                                                                     </next>
                                                                                                                                                                                   </block>
@@ -566,7 +736,7 @@
     </statement>
     <statement name="SUBMARKET">
       <block type="trade_definition_tradeoptions" id="blk70">
-        <mutation xmlns="http://www.w3.org/1999/xhtml" has_first_barrier="false" has_second_barrier="false" has_prediction="true"></mutation>
+        <mutation xmlns="http://www.w3.org/1999/xhtml" has_first_barrier="false" has_second_barrier="false" has_prediction="true" />
         <field name="DURATIONTYPE_LIST">t</field>
         <value name="DURATION">
           <block type="math_number" id="blk67">
@@ -608,7 +778,7 @@
             </value>
             <next>
               <block type="controls_if" id="blk209">
-                <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
+                <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
                 <value name="IF0">
                   <block type="contract_check_result" id="blk162">
                     <field name="CHECK_RESULT">win</field>
@@ -616,7 +786,7 @@
                 </value>
                 <statement name="DO0">
                   <block type="controls_if" id="blk174">
-                    <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
+                    <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
                     <value name="IF0">
                       <block type="logic_compare" id="blk165">
                         <field name="OP">EQ</field>
@@ -874,7 +1044,7 @@
                 </statement>
                 <next>
                   <block type="controls_if" id="blk278">
-                    <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
+                    <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
                     <value name="IF0">
                       <block type="logic_compare" id="blk265">
                         <field name="OP">LTE</field>
@@ -962,7 +1132,7 @@
                     </statement>
                     <statement name="ELSE">
                       <block type="controls_if" id="blk277">
-                        <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
+                        <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
                         <value name="IF0">
                           <block type="logic_compare" id="blk276">
                             <field name="OP">GT</field>
@@ -1076,7 +1246,7 @@
                                 </statement>
                                 <next>
                                   <block type="controls_if" id="blk227">
-                                    <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
+                                    <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
                                     <value name="IF0">
                                       <block type="logic_compare" id="blk222">
                                         <field name="OP">EQ</field>
@@ -1245,7 +1415,7 @@
                     </statement>
                     <next>
                       <block type="controls_if" id="blk157">
-                        <mutation xmlns="http://www.w3.org/1999/xhtml" elseif="1" else="1"></mutation>
+                        <mutation xmlns="http://www.w3.org/1999/xhtml" elseif="1" else="1" />
                         <value name="IF0">
                           <block type="logic_compare" id="blk149">
                             <field name="OP">GTE</field>
@@ -1305,7 +1475,7 @@
                         </statement>
                         <statement name="ELSE">
                           <block type="controls_if" id="rw59">
-                            <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
+                            <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
                             <value name="IF0">
                               <block type="logic_compare" id="rw56">
                                 <field name="OP">GTE</field>
@@ -1343,7 +1513,7 @@
                               </block>
                             </statement>
                             <statement name="ELSE">
-                              <block type="trade_again" id="blk156"></block>
+                              <block type="trade_again" id="blk156" />
                             </statement>
                           </block>
                         </statement>
@@ -1360,640 +1530,575 @@
   </block>
   <block type="before_purchase" id="blk144" deletable="false" x="0" y="2180">
     <statement name="BEFOREPURCHASE_STACK">
-      <block type="variables_set" id="blk131">
-        <field name="VAR" id="var_Digit">Digit</field>
+      <block type="variables_set" id="mm149">
+        <field name="VAR" id="var_Found">Found</field>
         <value name="VALUE">
-          <block type="last_digit" id="blk130"></block>
+          <block type="math_number" id="mm148">
+            <field name="NUM">0</field>
+          </block>
         </value>
         <next>
-          <block type="controls_if" id="rw67">
-            <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
-            <value name="IF0">
-              <block type="logic_compare" id="rw62">
-                <field name="OP">LT</field>
-                <value name="A">
-                  <block type="variables_get" id="rw60">
-                    <field name="VAR" id="var_Digit">Digit</field>
-                  </block>
-                </value>
-                <value name="B">
-                  <block type="variables_get" id="rw61">
-                    <field name="VAR" id="var_RecoveryBarrier">RecoveryBarrier</field>
+          <block type="controls_for" id="mm187">
+            <field name="VAR" id="var_MarketScan">MarketScan</field>
+            <value name="FROM">
+              <block type="math_number" id="mm150">
+                <field name="NUM">1</field>
+              </block>
+            </value>
+            <value name="TO">
+              <block type="lists_length" id="mm152">
+                <value name="VALUE">
+                  <block type="variables_get" id="mm151">
+                    <field name="VAR" id="var_MarketList">MarketList</field>
                   </block>
                 </value>
               </block>
             </value>
-            <statement name="DO0">
-              <block type="variables_set" id="rw64">
-                <field name="VAR" id="var_VWin">VWin</field>
-                <value name="VALUE">
-                  <block type="math_number" id="rw63">
-                    <field name="NUM">1</field>
-                  </block>
-                </value>
+            <value name="BY">
+              <block type="math_number" id="mm186">
+                <field name="NUM">1</field>
               </block>
-            </statement>
-            <statement name="ELSE">
-              <block type="variables_set" id="rw66">
-                <field name="VAR" id="var_VWin">VWin</field>
-                <value name="VALUE">
-                  <block type="math_number" id="rw65">
-                    <field name="NUM">0</field>
-                  </block>
-                </value>
-              </block>
-            </statement>
-            <next>
-              <block type="controls_if" id="rw75">
-                <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
+            </value>
+            <statement name="DO">
+              <block type="controls_if" id="mm185">
                 <value name="IF0">
-                  <block type="logic_compare" id="rw70">
-                    <field name="OP">GTE</field>
+                  <block type="logic_compare" id="mm155">
+                    <field name="OP">EQ</field>
                     <value name="A">
-                      <block type="variables_get" id="rw68">
-                        <field name="VAR" id="var_WindowBits">WindowBits</field>
+                      <block type="variables_get" id="mm153">
+                        <field name="VAR" id="var_Found">Found</field>
                       </block>
                     </value>
                     <value name="B">
-                      <block type="variables_get" id="rw69">
-                        <field name="VAR" id="var_TopBit">TopBit</field>
+                      <block type="math_number" id="mm154">
+                        <field name="NUM">0</field>
                       </block>
                     </value>
                   </block>
                 </value>
                 <statement name="DO0">
-                  <block type="variables_set" id="rw72">
-                    <field name="VAR" id="var_Oldest">Oldest</field>
+                  <block type="variables_set" id="mm159">
+                    <field name="VAR" id="var_ScanIdx">ScanIdx</field>
                     <value name="VALUE">
-                      <block type="math_number" id="rw71">
-                        <field name="NUM">1</field>
-                      </block>
-                    </value>
-                  </block>
-                </statement>
-                <statement name="ELSE">
-                  <block type="variables_set" id="rw74">
-                    <field name="VAR" id="var_Oldest">Oldest</field>
-                    <value name="VALUE">
-                      <block type="math_number" id="rw73">
-                        <field name="NUM">0</field>
-                      </block>
-                    </value>
-                  </block>
-                </statement>
-                <next>
-                  <block type="variables_set" id="rw85">
-                    <field name="VAR" id="var_WindowBits">WindowBits</field>
-                    <value name="VALUE">
-                      <block type="math_arithmetic" id="rw84">
+                      <block type="math_arithmetic" id="mm158">
                         <field name="OP">ADD</field>
                         <value name="A">
-                          <block type="math_arithmetic" id="rw82">
-                            <field name="OP">MULTIPLY</field>
-                            <value name="A">
-                              <block type="math_arithmetic" id="rw80">
-                                <field name="OP">MINUS</field>
-                                <value name="A">
-                                  <block type="variables_get" id="rw76">
-                                    <field name="VAR" id="var_WindowBits">WindowBits</field>
-                                  </block>
-                                </value>
-                                <value name="B">
-                                  <block type="math_arithmetic" id="rw79">
-                                    <field name="OP">MULTIPLY</field>
-                                    <value name="A">
-                                      <block type="variables_get" id="rw77">
-                                        <field name="VAR" id="var_Oldest">Oldest</field>
-                                      </block>
-                                    </value>
-                                    <value name="B">
-                                      <block type="variables_get" id="rw78">
-                                        <field name="VAR" id="var_TopBit">TopBit</field>
-                                      </block>
-                                    </value>
-                                  </block>
-                                </value>
-                              </block>
-                            </value>
-                            <value name="B">
-                              <block type="math_number" id="rw81">
-                                <field name="NUM">2</field>
-                              </block>
-                            </value>
+                          <block type="variables_get" id="mm156">
+                            <field name="VAR" id="var_LastMarketIdx">LastMarketIdx</field>
                           </block>
                         </value>
                         <value name="B">
-                          <block type="variables_get" id="rw83">
-                            <field name="VAR" id="var_VWin">VWin</field>
+                          <block type="variables_get" id="mm157">
+                            <field name="VAR" id="var_MarketScan">MarketScan</field>
                           </block>
                         </value>
                       </block>
                     </value>
                     <next>
-                      <block type="math_change" id="rw89">
-                        <field name="VAR" id="var_WinsInWindow">WinsInWindow</field>
-                        <value name="DELTA">
-                          <block type="math_arithmetic" id="rw88">
-                            <field name="OP">MINUS</field>
+                      <block type="controls_if" id="mm169">
+                        <value name="IF0">
+                          <block type="logic_compare" id="mm163">
+                            <field name="OP">GT</field>
                             <value name="A">
-                              <block type="variables_get" id="rw86">
-                                <field name="VAR" id="var_VWin">VWin</field>
+                              <block type="variables_get" id="mm160">
+                                <field name="VAR" id="var_ScanIdx">ScanIdx</field>
                               </block>
                             </value>
                             <value name="B">
-                              <block type="variables_get" id="rw87">
-                                <field name="VAR" id="var_Oldest">Oldest</field>
+                              <block type="lists_length" id="mm162">
+                                <value name="VALUE">
+                                  <block type="variables_get" id="mm161">
+                                    <field name="VAR" id="var_MarketList">MarketList</field>
+                                  </block>
+                                </value>
                               </block>
                             </value>
                           </block>
                         </value>
-                        <next>
-                          <block type="controls_if" id="rw95">
-                            <value name="IF0">
-                              <block type="logic_compare" id="rw92">
-                                <field name="OP">LT</field>
+                        <statement name="DO0">
+                          <block type="variables_set" id="mm168">
+                            <field name="VAR" id="var_ScanIdx">ScanIdx</field>
+                            <value name="VALUE">
+                              <block type="math_arithmetic" id="mm167">
+                                <field name="OP">MINUS</field>
                                 <value name="A">
-                                  <block type="variables_get" id="rw90">
-                                    <field name="VAR" id="var_TickCount">TickCount</field>
+                                  <block type="variables_get" id="mm164">
+                                    <field name="VAR" id="var_ScanIdx">ScanIdx</field>
                                   </block>
                                 </value>
                                 <value name="B">
-                                  <block type="variables_get" id="rw91">
-                                    <field name="VAR" id="var_WindowSize">WindowSize</field>
+                                  <block type="lists_length" id="mm166">
+                                    <value name="VALUE">
+                                      <block type="variables_get" id="mm165">
+                                        <field name="VAR" id="var_MarketList">MarketList</field>
+                                      </block>
+                                    </value>
                                   </block>
                                 </value>
                               </block>
                             </value>
-                            <statement name="DO0">
-                              <block type="math_change" id="rw94">
-                                <field name="VAR" id="var_TickCount">TickCount</field>
-                                <value name="DELTA">
-                                  <block type="math_number" id="rw93">
-                                    <field name="NUM">1</field>
+                          </block>
+                        </statement>
+                        <next>
+                          <block type="variables_set" id="mm173">
+                            <field name="VAR" id="var_Market">Market</field>
+                            <value name="VALUE">
+                              <block type="lists_getIndex" id="mm172">
+                                <mutation xmlns="http://www.w3.org/1999/xhtml" statement="false" at="true" />
+                                <field name="MODE">GET</field>
+                                <field name="WHERE">FROM_START</field>
+                                <value name="VALUE">
+                                  <block type="variables_get" id="mm171">
+                                    <field name="VAR" id="var_MarketList">MarketList</field>
+                                  </block>
+                                </value>
+                                <value name="AT">
+                                  <block type="variables_get" id="mm170">
+                                    <field name="VAR" id="var_ScanIdx">ScanIdx</field>
                                   </block>
                                 </value>
                               </block>
-                            </statement>
+                            </value>
                             <next>
-                              <block type="variables_set" id="rw97">
-                                <field name="VAR" id="var_CanTrade">CanTrade</field>
-                                <value name="VALUE">
-                                  <block type="math_number" id="rw96">
-                                    <field name="NUM">0</field>
-                                  </block>
-                                </value>
+                              <block type="procedures_callnoreturn" id="mm174">
+                                <mutation xmlns="http://www.w3.org/1999/xhtml" name="Evaluate market" />
                                 <next>
-                                  <block type="controls_if" id="rw117">
-                                    <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
+                                  <block type="controls_if" id="mm184">
                                     <value name="IF0">
-                                      <block type="logic_compare" id="rw100">
+                                      <block type="logic_compare" id="mm177">
                                         <field name="OP">EQ</field>
                                         <value name="A">
-                                          <block type="variables_get" id="rw98">
-                                            <field name="VAR" id="var_InRecovery">InRecovery</field>
+                                          <block type="variables_get" id="mm175">
+                                            <field name="VAR" id="var_Qualified">Qualified</field>
                                           </block>
                                         </value>
                                         <value name="B">
-                                          <block type="math_number" id="rw99">
-                                            <field name="NUM">0</field>
+                                          <block type="math_number" id="mm176">
+                                            <field name="NUM">1</field>
                                           </block>
                                         </value>
                                       </block>
                                     </value>
                                     <statement name="DO0">
-                                      <block type="variables_set" id="rw102">
-                                        <field name="VAR" id="var_CanTrade">CanTrade</field>
+                                      <block type="variables_set" id="mm179">
+                                        <field name="VAR" id="var_Found">Found</field>
                                         <value name="VALUE">
-                                          <block type="math_number" id="rw101">
+                                          <block type="math_number" id="mm178">
                                             <field name="NUM">1</field>
                                           </block>
                                         </value>
-                                      </block>
-                                    </statement>
-                                    <statement name="ELSE">
-                                      <block type="controls_if" id="rw116">
-                                        <value name="IF0">
-                                          <block type="logic_compare" id="rw105">
-                                            <field name="OP">EQ</field>
-                                            <value name="A">
-                                              <block type="variables_get" id="rw103">
-                                                <field name="VAR" id="var_CooldownLeft">CooldownLeft</field>
-                                              </block>
-                                            </value>
-                                            <value name="B">
-                                              <block type="math_number" id="rw104">
-                                                <field name="NUM">0</field>
-                                              </block>
-                                            </value>
-                                          </block>
-                                        </value>
-                                        <statement name="DO0">
-                                          <block type="controls_if" id="rw115">
-                                            <value name="IF0">
-                                              <block type="logic_compare" id="rw108">
-                                                <field name="OP">GTE</field>
-                                                <value name="A">
-                                                  <block type="variables_get" id="rw106">
-                                                    <field name="VAR" id="var_WinsInWindow">WinsInWindow</field>
-                                                  </block>
-                                                </value>
-                                                <value name="B">
-                                                  <block type="variables_get" id="rw107">
-                                                    <field name="VAR" id="var_MinWindowWins">MinWindowWins</field>
-                                                  </block>
-                                                </value>
-                                              </block>
-                                            </value>
-                                            <statement name="DO0">
-                                              <block type="controls_if" id="rw114">
-                                                <value name="IF0">
-                                                  <block type="logic_compare" id="rw111">
-                                                    <field name="OP">GTE</field>
-                                                    <value name="A">
-                                                      <block type="variables_get" id="rw109">
-                                                        <field name="VAR" id="var_TickCount">TickCount</field>
-                                                      </block>
-                                                    </value>
-                                                    <value name="B">
-                                                      <block type="variables_get" id="rw110">
-                                                        <field name="VAR" id="var_WindowSize">WindowSize</field>
-                                                      </block>
-                                                    </value>
-                                                  </block>
-                                                </value>
-                                                <statement name="DO0">
-                                                  <block type="variables_set" id="rw113">
-                                                    <field name="VAR" id="var_CanTrade">CanTrade</field>
-                                                    <value name="VALUE">
-                                                      <block type="math_number" id="rw112">
-                                                        <field name="NUM">1</field>
-                                                      </block>
-                                                    </value>
-                                                  </block>
-                                                </statement>
-                                              </block>
-                                            </statement>
-                                          </block>
-                                        </statement>
-                                      </block>
-                                    </statement>
-                                    <next>
-                                      <block type="controls_if" id="rw123">
-                                        <value name="IF0">
-                                          <block type="logic_compare" id="rw120">
-                                            <field name="OP">GT</field>
-                                            <value name="A">
-                                              <block type="variables_get" id="rw118">
-                                                <field name="VAR" id="var_CooldownLeft">CooldownLeft</field>
-                                              </block>
-                                            </value>
-                                            <value name="B">
-                                              <block type="math_number" id="rw119">
-                                                <field name="NUM">0</field>
-                                              </block>
-                                            </value>
-                                          </block>
-                                        </value>
-                                        <statement name="DO0">
-                                          <block type="math_change" id="rw122">
-                                            <field name="VAR" id="var_CooldownLeft">CooldownLeft</field>
-                                            <value name="DELTA">
-                                              <block type="math_number" id="rw121">
-                                                <field name="NUM">-1</field>
-                                              </block>
-                                            </value>
-                                          </block>
-                                        </statement>
                                         <next>
-                                          <block type="controls_if" id="blk143">
-                                            <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
-                                            <value name="IF0">
-                                              <block type="logic_compare" id="blk134">
-                                                <field name="OP">EQ</field>
-                                                <value name="A">
-                                                  <block type="variables_get" id="blk132">
-                                                    <field name="VAR" id="var_ActiveSide">ActiveSide</field>
-                                                  </block>
-                                                </value>
-                                                <value name="B">
-                                                  <block type="math_number" id="blk133">
-                                                    <field name="NUM">1</field>
-                                                  </block>
-                                                </value>
+                                          <block type="variables_set" id="mm181">
+                                            <field name="VAR" id="var_TradeMarket">TradeMarket</field>
+                                            <value name="VALUE">
+                                              <block type="variables_get" id="mm180">
+                                                <field name="VAR" id="var_Market">Market</field>
                                               </block>
                                             </value>
-                                            <statement name="DO0">
-                                              <block type="variables_set" id="blk138">
-                                                <field name="VAR" id="var_IsWin">IsWin</field>
-                                                <value name="VALUE">
-                                                  <block type="logic_compare" id="blk137">
-                                                    <field name="OP">GT</field>
-                                                    <value name="A">
-                                                      <block type="variables_get" id="blk135">
-                                                        <field name="VAR" id="var_Digit">Digit</field>
-                                                      </block>
-                                                    </value>
-                                                    <value name="B">
-                                                      <block type="variables_get" id="blk136">
-                                                        <field name="VAR" id="var_ActiveBarrier">ActiveBarrier</field>
-                                                      </block>
-                                                    </value>
-                                                  </block>
-                                                </value>
-                                              </block>
-                                            </statement>
-                                            <statement name="ELSE">
-                                              <block type="variables_set" id="blk142">
-                                                <field name="VAR" id="var_IsWin">IsWin</field>
-                                                <value name="VALUE">
-                                                  <block type="logic_compare" id="blk141">
-                                                    <field name="OP">LT</field>
-                                                    <value name="A">
-                                                      <block type="variables_get" id="blk139">
-                                                        <field name="VAR" id="var_Digit">Digit</field>
-                                                      </block>
-                                                    </value>
-                                                    <value name="B">
-                                                      <block type="variables_get" id="blk140">
-                                                        <field name="VAR" id="var_ActiveBarrier">ActiveBarrier</field>
-                                                      </block>
-                                                    </value>
-                                                  </block>
-                                                </value>
-                                              </block>
-                                            </statement>
                                             <next>
-                                              <block type="controls_if" id="blk129">
-                                                <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
-                                                <value name="IF0">
-                                                  <block type="logic_compare" id="blk80">
-                                                    <field name="OP">EQ</field>
-                                                    <value name="A">
-                                                      <block type="variables_get" id="blk78">
-                                                        <field name="VAR" id="var_Armed">Armed</field>
-                                                      </block>
-                                                    </value>
-                                                    <value name="B">
-                                                      <block type="math_number" id="blk79">
-                                                        <field name="NUM">0</field>
-                                                      </block>
-                                                    </value>
+                                              <block type="variables_set" id="mm183">
+                                                <field name="VAR" id="var_LastMarketIdx">LastMarketIdx</field>
+                                                <value name="VALUE">
+                                                  <block type="variables_get" id="mm182">
+                                                    <field name="VAR" id="var_ScanIdx">ScanIdx</field>
                                                   </block>
                                                 </value>
-                                                <statement name="DO0">
-                                                  <block type="controls_if" id="blk90">
-                                                    <value name="IF0">
-                                                      <block type="variables_get" id="blk81">
-                                                        <field name="VAR" id="var_IsWin">IsWin</field>
-                                                      </block>
-                                                    </value>
-                                                    <statement name="DO0">
-                                                      <block type="variables_set" id="blk83">
-                                                        <field name="VAR" id="var_Armed">Armed</field>
+                                              </block>
+                                            </next>
+                                          </block>
+                                        </next>
+                                      </block>
+                                    </statement>
+                                  </block>
+                                </next>
+                              </block>
+                            </next>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </statement>
+              </block>
+            </statement>
+            <next>
+              <block type="controls_if" id="mm193">
+                <value name="IF0">
+                  <block type="logic_compare" id="mm190">
+                    <field name="OP">GT</field>
+                    <value name="A">
+                      <block type="variables_get" id="mm188">
+                        <field name="VAR" id="var_CooldownLeft">CooldownLeft</field>
+                      </block>
+                    </value>
+                    <value name="B">
+                      <block type="math_number" id="mm189">
+                        <field name="NUM">0</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <statement name="DO0">
+                  <block type="math_change" id="mm192">
+                    <field name="VAR" id="var_CooldownLeft">CooldownLeft</field>
+                    <value name="DELTA">
+                      <block type="math_number" id="mm191">
+                        <field name="NUM">-1</field>
+                      </block>
+                    </value>
+                  </block>
+                </statement>
+                <next>
+                  <block type="controls_if" id="mm205">
+                    <value name="IF0">
+                      <block type="logic_compare" id="mm196">
+                        <field name="OP">EQ</field>
+                        <value name="A">
+                          <block type="variables_get" id="mm194">
+                            <field name="VAR" id="var_Found">Found</field>
+                          </block>
+                        </value>
+                        <value name="B">
+                          <block type="math_number" id="mm195">
+                            <field name="NUM">1</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <statement name="DO0">
+                      <block type="trade_market" id="mm198">
+                        <value name="SYMBOL">
+                          <block type="variables_get" id="mm197">
+                            <field name="VAR" id="var_TradeMarket">TradeMarket</field>
+                          </block>
+                        </value>
+                        <next>
+                          <block type="controls_if" id="mm204">
+                            <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
+                            <value name="IF0">
+                              <block type="logic_compare" id="mm201">
+                                <field name="OP">EQ</field>
+                                <value name="A">
+                                  <block type="variables_get" id="mm199">
+                                    <field name="VAR" id="var_ActiveSide">ActiveSide</field>
+                                  </block>
+                                </value>
+                                <value name="B">
+                                  <block type="math_number" id="mm200">
+                                    <field name="NUM">1</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <statement name="DO0">
+                              <block type="purchase" id="mm202">
+                                <field name="PURCHASE_LIST">DIGITOVER</field>
+                              </block>
+                            </statement>
+                            <statement name="ELSE">
+                              <block type="purchase" id="mm203">
+                                <field name="PURCHASE_LIST">DIGITUNDER</field>
+                              </block>
+                            </statement>
+                          </block>
+                        </next>
+                      </block>
+                    </statement>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_defnoreturn" id="mm147" x="0" y="3000">
+    <field name="NAME">Evaluate market</field>
+    <statement name="STACK">
+      <block type="variables_set" id="mm110">
+        <field name="VAR" id="var_Qualified">Qualified</field>
+        <value name="VALUE">
+          <block type="math_number" id="mm109">
+            <field name="NUM">0</field>
+          </block>
+        </value>
+        <next>
+          <block type="variables_set" id="mm113">
+            <field name="VAR" id="var_Ticks">Ticks</field>
+            <value name="VALUE">
+              <block type="market_tick_count" id="mm112">
+                <value name="SYMBOL">
+                  <block type="variables_get" id="mm111">
+                    <field name="VAR" id="var_Market">Market</field>
+                  </block>
+                </value>
+              </block>
+            </value>
+            <next>
+              <block type="controls_if" id="mm146">
+                <value name="IF0">
+                  <block type="logic_compare" id="mm118">
+                    <field name="OP">GTE</field>
+                    <value name="A">
+                      <block type="variables_get" id="mm114">
+                        <field name="VAR" id="var_Ticks">Ticks</field>
+                      </block>
+                    </value>
+                    <value name="B">
+                      <block type="math_arithmetic" id="mm117">
+                        <field name="OP">ADD</field>
+                        <value name="A">
+                          <block type="variables_get" id="mm115">
+                            <field name="VAR" id="var_ReplayTicks">ReplayTicks</field>
+                          </block>
+                        </value>
+                        <value name="B">
+                          <block type="variables_get" id="mm116">
+                            <field name="VAR" id="var_WindowSize">WindowSize</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <statement name="DO0">
+                  <block type="variables_set" id="mm121">
+                    <field name="VAR" id="var_Digits">Digits</field>
+                    <value name="VALUE">
+                      <block type="market_last_digit_list" id="mm120">
+                        <value name="SYMBOL">
+                          <block type="variables_get" id="mm119">
+                            <field name="VAR" id="var_Market">Market</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="variables_set" id="mm123">
+                        <field name="VAR" id="var_RArmed">RArmed</field>
+                        <value name="VALUE">
+                          <block type="math_number" id="mm122">
+                            <field name="NUM">0</field>
+                          </block>
+                        </value>
+                        <next>
+                          <block type="variables_set" id="mm125">
+                            <field name="VAR" id="var_RWait">RWait</field>
+                            <value name="VALUE">
+                              <block type="math_number" id="mm124">
+                                <field name="NUM">0</field>
+                              </block>
+                            </value>
+                            <next>
+                              <block type="variables_set" id="mm127">
+                                <field name="VAR" id="var_RStreak">RStreak</field>
+                                <value name="VALUE">
+                                  <block type="math_number" id="mm126">
+                                    <field name="NUM">0</field>
+                                  </block>
+                                </value>
+                                <next>
+                                  <block type="variables_set" id="mm129">
+                                    <field name="VAR" id="var_RLoss">RLoss</field>
+                                    <value name="VALUE">
+                                      <block type="math_number" id="mm128">
+                                        <field name="NUM">0</field>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="variables_set" id="mm131">
+                                        <field name="VAR" id="var_RFire">RFire</field>
+                                        <value name="VALUE">
+                                          <block type="math_number" id="mm130">
+                                            <field name="NUM">0</field>
+                                          </block>
+                                        </value>
+                                        <next>
+                                          <block type="controls_for" id="mm135">
+                                            <field name="VAR" id="var_ReplayIdx">ReplayIdx</field>
+                                            <value name="FROM">
+                                              <block type="math_number" id="mm132">
+                                                <field name="NUM">1</field>
+                                              </block>
+                                            </value>
+                                            <value name="TO">
+                                              <block type="variables_get" id="mm133">
+                                                <field name="VAR" id="var_ReplayTicks">ReplayTicks</field>
+                                              </block>
+                                            </value>
+                                            <value name="BY">
+                                              <block type="math_number" id="mm134">
+                                                <field name="NUM">1</field>
+                                              </block>
+                                            </value>
+                                            <statement name="DO">
+                                              <block type="variables_set" id="mm2">
+                                                <field name="VAR" id="var_RFire">RFire</field>
+                                                <value name="VALUE">
+                                                  <block type="math_number" id="mm1">
+                                                    <field name="NUM">0</field>
+                                                  </block>
+                                                </value>
+                                                <next>
+                                                  <block type="variables_set" id="mm10">
+                                                    <field name="VAR" id="var_Digit">Digit</field>
+                                                    <value name="VALUE">
+                                                      <block type="lists_getIndex" id="mm9">
+                                                        <mutation xmlns="http://www.w3.org/1999/xhtml" statement="false" at="true" />
+                                                        <field name="MODE">GET</field>
+                                                        <field name="WHERE">FROM_END</field>
                                                         <value name="VALUE">
-                                                          <block type="math_number" id="blk82">
-                                                            <field name="NUM">1</field>
+                                                          <block type="variables_get" id="mm8">
+                                                            <field name="VAR" id="var_Digits">Digits</field>
                                                           </block>
                                                         </value>
-                                                        <next>
-                                                          <block type="variables_set" id="blk85">
-                                                            <field name="VAR" id="var_WaitCount">WaitCount</field>
-                                                            <value name="VALUE">
-                                                              <block type="math_number" id="blk84">
-                                                                <field name="NUM">0</field>
-                                                              </block>
-                                                            </value>
-                                                            <next>
-                                                              <block type="variables_set" id="blk87">
-                                                                <field name="VAR" id="var_Streak">Streak</field>
-                                                                <value name="VALUE">
-                                                                  <block type="math_number" id="blk86">
-                                                                    <field name="NUM">0</field>
+                                                        <value name="AT">
+                                                          <block type="math_arithmetic" id="mm7">
+                                                            <field name="OP">ADD</field>
+                                                            <value name="A">
+                                                              <block type="math_arithmetic" id="mm5">
+                                                                <field name="OP">MINUS</field>
+                                                                <value name="A">
+                                                                  <block type="variables_get" id="mm3">
+                                                                    <field name="VAR" id="var_ReplayTicks">ReplayTicks</field>
                                                                   </block>
                                                                 </value>
-                                                                <next>
-                                                                  <block type="variables_set" id="blk89">
-                                                                    <field name="VAR" id="var_LossSeen">LossSeen</field>
-                                                                    <value name="VALUE">
-                                                                      <block type="math_number" id="blk88">
-                                                                        <field name="NUM">0</field>
-                                                                      </block>
-                                                                    </value>
+                                                                <value name="B">
+                                                                  <block type="variables_get" id="mm4">
+                                                                    <field name="VAR" id="var_ReplayIdx">ReplayIdx</field>
                                                                   </block>
-                                                                </next>
-                                                              </block>
-                                                            </next>
-                                                          </block>
-                                                        </next>
-                                                      </block>
-                                                    </statement>
-                                                  </block>
-                                                </statement>
-                                                <statement name="ELSE">
-                                                  <block type="math_change" id="blk92">
-                                                    <field name="VAR" id="var_WaitCount">WaitCount</field>
-                                                    <value name="DELTA">
-                                                      <block type="math_number" id="blk91">
-                                                        <field name="NUM">1</field>
-                                                      </block>
-                                                    </value>
-                                                    <next>
-                                                      <block type="controls_if" id="blk128">
-                                                        <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
-                                                        <value name="IF0">
-                                                          <block type="logic_compare" id="blk95">
-                                                            <field name="OP">GT</field>
-                                                            <value name="A">
-                                                              <block type="variables_get" id="blk93">
-                                                                <field name="VAR" id="var_WaitCount">WaitCount</field>
+                                                                </value>
                                                               </block>
                                                             </value>
                                                             <value name="B">
-                                                              <block type="variables_get" id="blk94">
-                                                                <field name="VAR" id="var_MaxWait">MaxWait</field>
+                                                              <block type="math_number" id="mm6">
+                                                                <field name="NUM">1</field>
+                                                              </block>
+                                                            </value>
+                                                          </block>
+                                                        </value>
+                                                      </block>
+                                                    </value>
+                                                    <next>
+                                                      <block type="controls_if" id="mm22">
+                                                        <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
+                                                        <value name="IF0">
+                                                          <block type="logic_compare" id="mm13">
+                                                            <field name="OP">EQ</field>
+                                                            <value name="A">
+                                                              <block type="variables_get" id="mm11">
+                                                                <field name="VAR" id="var_ActiveSide">ActiveSide</field>
+                                                              </block>
+                                                            </value>
+                                                            <value name="B">
+                                                              <block type="math_number" id="mm12">
+                                                                <field name="NUM">1</field>
                                                               </block>
                                                             </value>
                                                           </block>
                                                         </value>
                                                         <statement name="DO0">
-                                                          <block type="variables_set" id="blk97">
-                                                            <field name="VAR" id="var_Armed">Armed</field>
+                                                          <block type="variables_set" id="mm17">
+                                                            <field name="VAR" id="var_IsWin">IsWin</field>
                                                             <value name="VALUE">
-                                                              <block type="math_number" id="blk96">
-                                                                <field name="NUM">0</field>
-                                                              </block>
-                                                            </value>
-                                                            <next>
-                                                              <block type="variables_set" id="blk99">
-                                                                <field name="VAR" id="var_WaitCount">WaitCount</field>
-                                                                <value name="VALUE">
-                                                                  <block type="math_number" id="blk98">
-                                                                    <field name="NUM">0</field>
+                                                              <block type="logic_compare" id="mm16">
+                                                                <field name="OP">GT</field>
+                                                                <value name="A">
+                                                                  <block type="variables_get" id="mm14">
+                                                                    <field name="VAR" id="var_Digit">Digit</field>
                                                                   </block>
                                                                 </value>
-                                                                <next>
-                                                                  <block type="variables_set" id="blk101">
-                                                                    <field name="VAR" id="var_Streak">Streak</field>
-                                                                    <value name="VALUE">
-                                                                      <block type="math_number" id="blk100">
-                                                                        <field name="NUM">0</field>
-                                                                      </block>
-                                                                    </value>
-                                                                    <next>
-                                                                      <block type="variables_set" id="blk103">
-                                                                        <field name="VAR" id="var_LossSeen">LossSeen</field>
-                                                                        <value name="VALUE">
-                                                                          <block type="math_number" id="blk102">
-                                                                            <field name="NUM">0</field>
-                                                                          </block>
-                                                                        </value>
-                                                                      </block>
-                                                                    </next>
+                                                                <value name="B">
+                                                                  <block type="variables_get" id="mm15">
+                                                                    <field name="VAR" id="var_ActiveBarrier">ActiveBarrier</field>
                                                                   </block>
-                                                                </next>
+                                                                </value>
                                                               </block>
-                                                            </next>
+                                                            </value>
                                                           </block>
                                                         </statement>
                                                         <statement name="ELSE">
-                                                          <block type="controls_if" id="blk127">
-                                                            <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
+                                                          <block type="variables_set" id="mm21">
+                                                            <field name="VAR" id="var_IsWin">IsWin</field>
+                                                            <value name="VALUE">
+                                                              <block type="logic_compare" id="mm20">
+                                                                <field name="OP">LT</field>
+                                                                <value name="A">
+                                                                  <block type="variables_get" id="mm18">
+                                                                    <field name="VAR" id="var_Digit">Digit</field>
+                                                                  </block>
+                                                                </value>
+                                                                <value name="B">
+                                                                  <block type="variables_get" id="mm19">
+                                                                    <field name="VAR" id="var_ActiveBarrier">ActiveBarrier</field>
+                                                                  </block>
+                                                                </value>
+                                                              </block>
+                                                            </value>
+                                                          </block>
+                                                        </statement>
+                                                        <next>
+                                                          <block type="controls_if" id="mm82">
+                                                            <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
                                                             <value name="IF0">
-                                                              <block type="variables_get" id="blk104">
-                                                                <field name="VAR" id="var_IsWin">IsWin</field>
+                                                              <block type="logic_compare" id="mm25">
+                                                                <field name="OP">EQ</field>
+                                                                <value name="A">
+                                                                  <block type="variables_get" id="mm23">
+                                                                    <field name="VAR" id="var_RArmed">RArmed</field>
+                                                                  </block>
+                                                                </value>
+                                                                <value name="B">
+                                                                  <block type="math_number" id="mm24">
+                                                                    <field name="NUM">0</field>
+                                                                  </block>
+                                                                </value>
                                                               </block>
                                                             </value>
                                                             <statement name="DO0">
-                                                              <block type="controls_if" id="blk122">
+                                                              <block type="controls_if" id="mm35">
                                                                 <value name="IF0">
-                                                                  <block type="logic_compare" id="blk107">
-                                                                    <field name="OP">GTE</field>
-                                                                    <value name="A">
-                                                                      <block type="variables_get" id="blk105">
-                                                                        <field name="VAR" id="var_LossSeen">LossSeen</field>
-                                                                      </block>
-                                                                    </value>
-                                                                    <value name="B">
-                                                                      <block type="variables_get" id="blk106">
-                                                                        <field name="VAR" id="var_MinLosingDigits">MinLosingDigits</field>
-                                                                      </block>
-                                                                    </value>
+                                                                  <block type="variables_get" id="mm26">
+                                                                    <field name="VAR" id="var_IsWin">IsWin</field>
                                                                   </block>
                                                                 </value>
                                                                 <statement name="DO0">
-                                                                  <block type="math_change" id="blk109">
-                                                                    <field name="VAR" id="var_Streak">Streak</field>
-                                                                    <value name="DELTA">
-                                                                      <block type="math_number" id="blk108">
+                                                                  <block type="variables_set" id="mm28">
+                                                                    <field name="VAR" id="var_RArmed">RArmed</field>
+                                                                    <value name="VALUE">
+                                                                      <block type="math_number" id="mm27">
                                                                         <field name="NUM">1</field>
                                                                       </block>
                                                                     </value>
                                                                     <next>
-                                                                      <block type="controls_if" id="blk121">
-                                                                        <value name="IF0">
-                                                                          <block type="logic_compare" id="blk112">
-                                                                            <field name="OP">GTE</field>
-                                                                            <value name="A">
-                                                                              <block type="variables_get" id="blk110">
-                                                                                <field name="VAR" id="var_Streak">Streak</field>
-                                                                              </block>
-                                                                            </value>
-                                                                            <value name="B">
-                                                                              <block type="variables_get" id="blk111">
-                                                                                <field name="VAR" id="var_ConfirmCount">ConfirmCount</field>
-                                                                              </block>
-                                                                            </value>
+                                                                      <block type="variables_set" id="mm30">
+                                                                        <field name="VAR" id="var_RWait">RWait</field>
+                                                                        <value name="VALUE">
+                                                                          <block type="math_number" id="mm29">
+                                                                            <field name="NUM">0</field>
                                                                           </block>
                                                                         </value>
-                                                                        <statement name="DO0">
-                                                                          <block type="variables_set" id="blk114">
-                                                                            <field name="VAR" id="var_Armed">Armed</field>
+                                                                        <next>
+                                                                          <block type="variables_set" id="mm32">
+                                                                            <field name="VAR" id="var_RStreak">RStreak</field>
                                                                             <value name="VALUE">
-                                                                              <block type="math_number" id="blk113">
+                                                                              <block type="math_number" id="mm31">
                                                                                 <field name="NUM">0</field>
                                                                               </block>
                                                                             </value>
                                                                             <next>
-                                                                              <block type="variables_set" id="blk116">
-                                                                                <field name="VAR" id="var_WaitCount">WaitCount</field>
+                                                                              <block type="variables_set" id="mm34">
+                                                                                <field name="VAR" id="var_RLoss">RLoss</field>
                                                                                 <value name="VALUE">
-                                                                                  <block type="math_number" id="blk115">
+                                                                                  <block type="math_number" id="mm33">
                                                                                     <field name="NUM">0</field>
                                                                                   </block>
                                                                                 </value>
-                                                                                <next>
-                                                                                  <block type="variables_set" id="blk118">
-                                                                                    <field name="VAR" id="var_Streak">Streak</field>
-                                                                                    <value name="VALUE">
-                                                                                      <block type="math_number" id="blk117">
-                                                                                        <field name="NUM">0</field>
-                                                                                      </block>
-                                                                                    </value>
-                                                                                    <next>
-                                                                                      <block type="variables_set" id="blk120">
-                                                                                        <field name="VAR" id="var_LossSeen">LossSeen</field>
-                                                                                        <value name="VALUE">
-                                                                                          <block type="math_number" id="blk119">
-                                                                                            <field name="NUM">0</field>
-                                                                                          </block>
-                                                                                        </value>
-                                                                                        <next>
-                                                                                          <block type="controls_if" id="rw127">
-                                                                                            <value name="IF0">
-                                                                                              <block type="logic_compare" id="rw126">
-                                                                                                <field name="OP">EQ</field>
-                                                                                                <value name="A">
-                                                                                                  <block type="variables_get" id="rw124">
-                                                                                                    <field name="VAR" id="var_CanTrade">CanTrade</field>
-                                                                                                  </block>
-                                                                                                </value>
-                                                                                                <value name="B">
-                                                                                                  <block type="math_number" id="rw125">
-                                                                                                    <field name="NUM">1</field>
-                                                                                                  </block>
-                                                                                                </value>
-                                                                                              </block>
-                                                                                            </value>
-                                                                                            <statement name="DO0">
-                                                                                              <block type="controls_if" id="blk77">
-                                                                                                <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"></mutation>
-                                                                                                <value name="IF0">
-                                                                                                  <block type="logic_compare" id="blk74">
-                                                                                                    <field name="OP">EQ</field>
-                                                                                                    <value name="A">
-                                                                                                      <block type="variables_get" id="blk72">
-                                                                                                        <field name="VAR" id="var_ActiveSide">ActiveSide</field>
-                                                                                                      </block>
-                                                                                                    </value>
-                                                                                                    <value name="B">
-                                                                                                      <block type="math_number" id="blk73">
-                                                                                                        <field name="NUM">1</field>
-                                                                                                      </block>
-                                                                                                    </value>
-                                                                                                  </block>
-                                                                                                </value>
-                                                                                                <statement name="DO0">
-                                                                                                  <block type="purchase" id="blk75">
-                                                                                                    <field name="PURCHASE_LIST">DIGITOVER</field>
-                                                                                                  </block>
-                                                                                                </statement>
-                                                                                                <statement name="ELSE">
-                                                                                                  <block type="purchase" id="blk76">
-                                                                                                    <field name="PURCHASE_LIST">DIGITUNDER</field>
-                                                                                                  </block>
-                                                                                                </statement>
-                                                                                              </block>
-                                                                                            </statement>
-                                                                                          </block>
-                                                                                        </next>
-                                                                                      </block>
-                                                                                    </next>
-                                                                                  </block>
-                                                                                </next>
                                                                               </block>
                                                                             </next>
                                                                           </block>
-                                                                        </statement>
+                                                                        </next>
                                                                       </block>
                                                                     </next>
                                                                   </block>
@@ -2001,29 +2106,416 @@
                                                               </block>
                                                             </statement>
                                                             <statement name="ELSE">
-                                                              <block type="math_change" id="blk124">
-                                                                <field name="VAR" id="var_LossSeen">LossSeen</field>
-                                                                <value name="DELTA">
-                                                                  <block type="math_number" id="blk123">
-                                                                    <field name="NUM">1</field>
+                                                              <block type="variables_set" id="mm39">
+                                                                <field name="VAR" id="var_RWait">RWait</field>
+                                                                <value name="VALUE">
+                                                                  <block type="math_arithmetic" id="mm38">
+                                                                    <field name="OP">ADD</field>
+                                                                    <value name="A">
+                                                                      <block type="variables_get" id="mm36">
+                                                                        <field name="VAR" id="var_RWait">RWait</field>
+                                                                      </block>
+                                                                    </value>
+                                                                    <value name="B">
+                                                                      <block type="math_number" id="mm37">
+                                                                        <field name="NUM">1</field>
+                                                                      </block>
+                                                                    </value>
                                                                   </block>
                                                                 </value>
                                                                 <next>
-                                                                  <block type="variables_set" id="blk126">
-                                                                    <field name="VAR" id="var_Streak">Streak</field>
-                                                                    <value name="VALUE">
-                                                                      <block type="math_number" id="blk125">
-                                                                        <field name="NUM">0</field>
+                                                                  <block type="controls_if" id="mm81">
+                                                                    <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
+                                                                    <value name="IF0">
+                                                                      <block type="logic_compare" id="mm42">
+                                                                        <field name="OP">GT</field>
+                                                                        <value name="A">
+                                                                          <block type="variables_get" id="mm40">
+                                                                            <field name="VAR" id="var_RWait">RWait</field>
+                                                                          </block>
+                                                                        </value>
+                                                                        <value name="B">
+                                                                          <block type="variables_get" id="mm41">
+                                                                            <field name="VAR" id="var_MaxWait">MaxWait</field>
+                                                                          </block>
+                                                                        </value>
                                                                       </block>
                                                                     </value>
+                                                                    <statement name="DO0">
+                                                                      <block type="variables_set" id="mm44">
+                                                                        <field name="VAR" id="var_RArmed">RArmed</field>
+                                                                        <value name="VALUE">
+                                                                          <block type="math_number" id="mm43">
+                                                                            <field name="NUM">0</field>
+                                                                          </block>
+                                                                        </value>
+                                                                        <next>
+                                                                          <block type="variables_set" id="mm46">
+                                                                            <field name="VAR" id="var_RWait">RWait</field>
+                                                                            <value name="VALUE">
+                                                                              <block type="math_number" id="mm45">
+                                                                                <field name="NUM">0</field>
+                                                                              </block>
+                                                                            </value>
+                                                                            <next>
+                                                                              <block type="variables_set" id="mm48">
+                                                                                <field name="VAR" id="var_RStreak">RStreak</field>
+                                                                                <value name="VALUE">
+                                                                                  <block type="math_number" id="mm47">
+                                                                                    <field name="NUM">0</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <next>
+                                                                                  <block type="variables_set" id="mm50">
+                                                                                    <field name="VAR" id="var_RLoss">RLoss</field>
+                                                                                    <value name="VALUE">
+                                                                                      <block type="math_number" id="mm49">
+                                                                                        <field name="NUM">0</field>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                  </block>
+                                                                                </next>
+                                                                              </block>
+                                                                            </next>
+                                                                          </block>
+                                                                        </next>
+                                                                      </block>
+                                                                    </statement>
+                                                                    <statement name="ELSE">
+                                                                      <block type="controls_if" id="mm80">
+                                                                        <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
+                                                                        <value name="IF0">
+                                                                          <block type="variables_get" id="mm51">
+                                                                            <field name="VAR" id="var_IsWin">IsWin</field>
+                                                                          </block>
+                                                                        </value>
+                                                                        <statement name="DO0">
+                                                                          <block type="controls_if" id="mm73">
+                                                                            <value name="IF0">
+                                                                              <block type="logic_compare" id="mm54">
+                                                                                <field name="OP">GTE</field>
+                                                                                <value name="A">
+                                                                                  <block type="variables_get" id="mm52">
+                                                                                    <field name="VAR" id="var_RLoss">RLoss</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <value name="B">
+                                                                                  <block type="variables_get" id="mm53">
+                                                                                    <field name="VAR" id="var_MinLosingDigits">MinLosingDigits</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                              </block>
+                                                                            </value>
+                                                                            <statement name="DO0">
+                                                                              <block type="variables_set" id="mm58">
+                                                                                <field name="VAR" id="var_RStreak">RStreak</field>
+                                                                                <value name="VALUE">
+                                                                                  <block type="math_arithmetic" id="mm57">
+                                                                                    <field name="OP">ADD</field>
+                                                                                    <value name="A">
+                                                                                      <block type="variables_get" id="mm55">
+                                                                                        <field name="VAR" id="var_RStreak">RStreak</field>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                    <value name="B">
+                                                                                      <block type="math_number" id="mm56">
+                                                                                        <field name="NUM">1</field>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <next>
+                                                                                  <block type="controls_if" id="mm72">
+                                                                                    <value name="IF0">
+                                                                                      <block type="logic_compare" id="mm61">
+                                                                                        <field name="OP">GTE</field>
+                                                                                        <value name="A">
+                                                                                          <block type="variables_get" id="mm59">
+                                                                                            <field name="VAR" id="var_RStreak">RStreak</field>
+                                                                                          </block>
+                                                                                        </value>
+                                                                                        <value name="B">
+                                                                                          <block type="variables_get" id="mm60">
+                                                                                            <field name="VAR" id="var_ConfirmCount">ConfirmCount</field>
+                                                                                          </block>
+                                                                                        </value>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                    <statement name="DO0">
+                                                                                      <block type="variables_set" id="mm63">
+                                                                                        <field name="VAR" id="var_RArmed">RArmed</field>
+                                                                                        <value name="VALUE">
+                                                                                          <block type="math_number" id="mm62">
+                                                                                            <field name="NUM">0</field>
+                                                                                          </block>
+                                                                                        </value>
+                                                                                        <next>
+                                                                                          <block type="variables_set" id="mm65">
+                                                                                            <field name="VAR" id="var_RWait">RWait</field>
+                                                                                            <value name="VALUE">
+                                                                                              <block type="math_number" id="mm64">
+                                                                                                <field name="NUM">0</field>
+                                                                                              </block>
+                                                                                            </value>
+                                                                                            <next>
+                                                                                              <block type="variables_set" id="mm67">
+                                                                                                <field name="VAR" id="var_RStreak">RStreak</field>
+                                                                                                <value name="VALUE">
+                                                                                                  <block type="math_number" id="mm66">
+                                                                                                    <field name="NUM">0</field>
+                                                                                                  </block>
+                                                                                                </value>
+                                                                                                <next>
+                                                                                                  <block type="variables_set" id="mm69">
+                                                                                                    <field name="VAR" id="var_RLoss">RLoss</field>
+                                                                                                    <value name="VALUE">
+                                                                                                      <block type="math_number" id="mm68">
+                                                                                                        <field name="NUM">0</field>
+                                                                                                      </block>
+                                                                                                    </value>
+                                                                                                    <next>
+                                                                                                      <block type="variables_set" id="mm71">
+                                                                                                        <field name="VAR" id="var_RFire">RFire</field>
+                                                                                                        <value name="VALUE">
+                                                                                                          <block type="math_number" id="mm70">
+                                                                                                            <field name="NUM">1</field>
+                                                                                                          </block>
+                                                                                                        </value>
+                                                                                                      </block>
+                                                                                                    </next>
+                                                                                                  </block>
+                                                                                                </next>
+                                                                                              </block>
+                                                                                            </next>
+                                                                                          </block>
+                                                                                        </next>
+                                                                                      </block>
+                                                                                    </statement>
+                                                                                  </block>
+                                                                                </next>
+                                                                              </block>
+                                                                            </statement>
+                                                                          </block>
+                                                                        </statement>
+                                                                        <statement name="ELSE">
+                                                                          <block type="variables_set" id="mm77">
+                                                                            <field name="VAR" id="var_RLoss">RLoss</field>
+                                                                            <value name="VALUE">
+                                                                              <block type="math_arithmetic" id="mm76">
+                                                                                <field name="OP">ADD</field>
+                                                                                <value name="A">
+                                                                                  <block type="variables_get" id="mm74">
+                                                                                    <field name="VAR" id="var_RLoss">RLoss</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <value name="B">
+                                                                                  <block type="math_number" id="mm75">
+                                                                                    <field name="NUM">1</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                              </block>
+                                                                            </value>
+                                                                            <next>
+                                                                              <block type="variables_set" id="mm79">
+                                                                                <field name="VAR" id="var_RStreak">RStreak</field>
+                                                                                <value name="VALUE">
+                                                                                  <block type="math_number" id="mm78">
+                                                                                    <field name="NUM">0</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                              </block>
+                                                                            </next>
+                                                                          </block>
+                                                                        </statement>
+                                                                      </block>
+                                                                    </statement>
                                                                   </block>
                                                                 </next>
                                                               </block>
                                                             </statement>
                                                           </block>
-                                                        </statement>
+                                                        </next>
                                                       </block>
                                                     </next>
+                                                  </block>
+                                                </next>
+                                              </block>
+                                            </statement>
+                                            <next>
+                                              <block type="controls_if" id="mm145">
+                                                <value name="IF0">
+                                                  <block type="logic_compare" id="mm138">
+                                                    <field name="OP">EQ</field>
+                                                    <value name="A">
+                                                      <block type="variables_get" id="mm136">
+                                                        <field name="VAR" id="var_RFire">RFire</field>
+                                                      </block>
+                                                    </value>
+                                                    <value name="B">
+                                                      <block type="math_number" id="mm137">
+                                                        <field name="NUM">1</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </value>
+                                                <statement name="DO0">
+                                                  <block type="controls_if" id="mm144">
+                                                    <mutation xmlns="http://www.w3.org/1999/xhtml" else="1" />
+                                                    <value name="IF0">
+                                                      <block type="logic_compare" id="mm141">
+                                                        <field name="OP">EQ</field>
+                                                        <value name="A">
+                                                          <block type="variables_get" id="mm139">
+                                                            <field name="VAR" id="var_InRecovery">InRecovery</field>
+                                                          </block>
+                                                        </value>
+                                                        <value name="B">
+                                                          <block type="math_number" id="mm140">
+                                                            <field name="NUM">0</field>
+                                                          </block>
+                                                        </value>
+                                                      </block>
+                                                    </value>
+                                                    <statement name="DO0">
+                                                      <block type="variables_set" id="mm143">
+                                                        <field name="VAR" id="var_Qualified">Qualified</field>
+                                                        <value name="VALUE">
+                                                          <block type="math_number" id="mm142">
+                                                            <field name="NUM">1</field>
+                                                          </block>
+                                                        </value>
+                                                      </block>
+                                                    </statement>
+                                                    <statement name="ELSE">
+                                                      <block type="variables_set" id="mm84">
+                                                        <field name="VAR" id="var_RWins">RWins</field>
+                                                        <value name="VALUE">
+                                                          <block type="math_number" id="mm83">
+                                                            <field name="NUM">0</field>
+                                                          </block>
+                                                        </value>
+                                                        <next>
+                                                          <block type="controls_for" id="mm98">
+                                                            <field name="VAR" id="var_WinIdx">WinIdx</field>
+                                                            <value name="FROM">
+                                                              <block type="math_number" id="mm85">
+                                                                <field name="NUM">1</field>
+                                                              </block>
+                                                            </value>
+                                                            <value name="TO">
+                                                              <block type="variables_get" id="mm86">
+                                                                <field name="VAR" id="var_WindowSize">WindowSize</field>
+                                                              </block>
+                                                            </value>
+                                                            <value name="BY">
+                                                              <block type="math_number" id="mm97">
+                                                                <field name="NUM">1</field>
+                                                              </block>
+                                                            </value>
+                                                            <statement name="DO">
+                                                              <block type="controls_if" id="mm96">
+                                                                <value name="IF0">
+                                                                  <block type="logic_compare" id="mm91">
+                                                                    <field name="OP">LT</field>
+                                                                    <value name="A">
+                                                                      <block type="lists_getIndex" id="mm89">
+                                                                        <mutation xmlns="http://www.w3.org/1999/xhtml" statement="false" at="true" />
+                                                                        <field name="MODE">GET</field>
+                                                                        <field name="WHERE">FROM_END</field>
+                                                                        <value name="VALUE">
+                                                                          <block type="variables_get" id="mm88">
+                                                                            <field name="VAR" id="var_Digits">Digits</field>
+                                                                          </block>
+                                                                        </value>
+                                                                        <value name="AT">
+                                                                          <block type="variables_get" id="mm87">
+                                                                            <field name="VAR" id="var_WinIdx">WinIdx</field>
+                                                                          </block>
+                                                                        </value>
+                                                                      </block>
+                                                                    </value>
+                                                                    <value name="B">
+                                                                      <block type="variables_get" id="mm90">
+                                                                        <field name="VAR" id="var_RecoveryBarrier">RecoveryBarrier</field>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </value>
+                                                                <statement name="DO0">
+                                                                  <block type="variables_set" id="mm95">
+                                                                    <field name="VAR" id="var_RWins">RWins</field>
+                                                                    <value name="VALUE">
+                                                                      <block type="math_arithmetic" id="mm94">
+                                                                        <field name="OP">ADD</field>
+                                                                        <value name="A">
+                                                                          <block type="variables_get" id="mm92">
+                                                                            <field name="VAR" id="var_RWins">RWins</field>
+                                                                          </block>
+                                                                        </value>
+                                                                        <value name="B">
+                                                                          <block type="math_number" id="mm93">
+                                                                            <field name="NUM">1</field>
+                                                                          </block>
+                                                                        </value>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </statement>
+                                                              </block>
+                                                            </statement>
+                                                            <next>
+                                                              <block type="controls_if" id="mm108">
+                                                                <value name="IF0">
+                                                                  <block type="logic_operation" id="mm105">
+                                                                    <field name="OP">AND</field>
+                                                                    <value name="A">
+                                                                      <block type="logic_compare" id="mm101">
+                                                                        <field name="OP">EQ</field>
+                                                                        <value name="A">
+                                                                          <block type="variables_get" id="mm99">
+                                                                            <field name="VAR" id="var_CooldownLeft">CooldownLeft</field>
+                                                                          </block>
+                                                                        </value>
+                                                                        <value name="B">
+                                                                          <block type="math_number" id="mm100">
+                                                                            <field name="NUM">0</field>
+                                                                          </block>
+                                                                        </value>
+                                                                      </block>
+                                                                    </value>
+                                                                    <value name="B">
+                                                                      <block type="logic_compare" id="mm104">
+                                                                        <field name="OP">GTE</field>
+                                                                        <value name="A">
+                                                                          <block type="variables_get" id="mm102">
+                                                                            <field name="VAR" id="var_RWins">RWins</field>
+                                                                          </block>
+                                                                        </value>
+                                                                        <value name="B">
+                                                                          <block type="variables_get" id="mm103">
+                                                                            <field name="VAR" id="var_MinWindowWins">MinWindowWins</field>
+                                                                          </block>
+                                                                        </value>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </value>
+                                                                <statement name="DO0">
+                                                                  <block type="variables_set" id="mm107">
+                                                                    <field name="VAR" id="var_Qualified">Qualified</field>
+                                                                    <value name="VALUE">
+                                                                      <block type="math_number" id="mm106">
+                                                                        <field name="NUM">1</field>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </statement>
+                                                              </block>
+                                                            </next>
+                                                          </block>
+                                                        </next>
+                                                      </block>
+                                                    </statement>
                                                   </block>
                                                 </statement>
                                               </block>
@@ -2041,7 +2533,7 @@
                       </block>
                     </next>
                   </block>
-                </next>
+                </statement>
               </block>
             </next>
           </block>

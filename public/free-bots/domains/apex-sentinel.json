@@ -833,10 +833,10 @@
     },
     {
       "id": "masika-recovery-watch-bot",
-      "name": "93. Masika Recovery Watch (Under 7, recovery Under 6)",
+      "name": "93. Masika Recovery Watch (13 markets, Under 7, recovery Under 6)",
       "file": "Masika Recovery Watch Bot.xml",
       "asset": "uploads/apex-sentinel/apex-library/masika-recovery-watch-bot.xml",
-      "description": "Volatility 10 (1s) digits. Trades Under 7 after a virtual entry (a winning digit, then a losing digit, then 2 winning digits in a row). After a loss it recovers on Under 6 and stays there until the loss is cleared. In recovery it watches every tick and only trades when at least 5 of the last 10 ticks would have won. Split martingale over 3 wins, stake cap of 15x, 30-tick cooldown after 3 losses in a row, recovery stop loss at 50x the base stake.",
+      "description": "All 13 volatility markets. Watches every market and trades the first one that shows the entry: a winning digit, then a losing digit, then 2 winning digits in a row (Under 7). After a loss it recovers on Under 6, on any market, and stays there until the loss is cleared. In recovery it only trades a market when at least 5 of its last 10 ticks would have won. Split martingale over 3 wins, stake cap of 15x, 30-tick cooldown after 3 losses in a row, recovery stop loss at 50x the base stake.",
       "emoji": "FREE BOT",
       "priority": 93
     }
