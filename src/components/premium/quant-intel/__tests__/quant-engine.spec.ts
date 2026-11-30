@@ -60,6 +60,7 @@ describe('quantitative model outputs', () => {
         const result = analyzeMarket(s, 'Volatility 10');
         expect(result.danger).toBeGreaterThanOrEqual(0);
         expect(result.danger).toBeLessThanOrEqual(100);
+        expect(result.contracts.every(c => c.pValue === null || (c.pValue >= 0 && c.pValue <= 1))).toBe(true);
         expect(result.regimeProbabilities.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
     });
 });

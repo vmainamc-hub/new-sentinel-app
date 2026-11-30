@@ -48,6 +48,7 @@ export type ContractMetrics = {
     lossRate10: number | null; lossRate30: number | null; lossRate100: number | null;
     lossVelocity: number | null; lossAcceleration: number | null; lossStreak: number; drawdown: number;
     watchScore: number | null;
+    pValue: number | null;
 };
 export type MarketIntelligence = {
     symbol: string; label: string; ticks: number; status: 'WARMING' | 'LIVE';
@@ -205,12 +206,22 @@ export function wilsonInterval(wins: number, n: number, z = 1.645): { low: numbe
     const half = z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n)) / den;
     return { low: Math.max(0, center - half), high: Math.min(1, center + half) };
 }
+function normalSurvival(z: number): number {
+    if (z < 0) return 1 - normalSurvival(-z);
+    const t = 1 / (1 + 0.2316419 * z);
+    const density = Math.exp(-0.5 * z * z) / Math.sqrt(2 * Math.PI);
+    return density * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+}
 function metricsFor(spec: ContractSpec, ledger: ContractLedger): ContractMetrics {
     const outcomes = ledger.outcomes, wRate = ledger.settled ? ledger.wins / ledger.settled : null;
     const lossRate10 = lossRate(outcomes.slice(-10)), lossRate30 = lossRate(outcomes.slice(-30)), lossRate100 = lossRate(outcomes.slice(-100));
     const velocity = lossRate10 === null || lossRate30 === null ? null : lossRate10 - lossRate30;
     const acceleration = lossRate10 === null || lossRate30 === null || lossRate100 === null ? null : lossRate10 - 2 * lossRate30 + lossRate100;
     const interval = wRate === null ? null : wilsonInterval(ledger.wins, ledger.settled);
+    const z = ledger.settled >= 30
+        ? (ledger.wins - ledger.settled * spec.baseline) / Math.sqrt(ledger.settled * spec.baseline * (1 - spec.baseline))
+        : null;
+    const pValue = z === null ? null : Math.max(0, Math.min(1, normalSurvival(z)));
     const watchScore = interval && ledger.settled >= 100 && interval.low > spec.baseline
         ? Math.min(100, Math.max(0, (interval.low - spec.baseline) * 500)) : null;
     return {
@@ -218,7 +229,7 @@ function metricsFor(spec: ContractSpec, ledger: ContractLedger): ContractMetrics
         winRate: wRate, wilsonLow: interval?.low ?? null, wilsonHigh: interval?.high ?? null,
         edgePp: wRate === null ? null : (wRate - spec.baseline) * 100,
         lossRate10, lossRate30, lossRate100, lossVelocity: velocity, lossAcceleration: acceleration,
-        lossStreak: ledger.currentLossStreak, drawdown: ledger.maxDrawdownUnits, watchScore,
+        lossStreak: ledger.currentLossStreak, drawdown: ledger.maxDrawdownUnits, watchScore, pValue,
     };
 }
 function entropy(digits: readonly number[]): number {
@@ -235,9 +246,12 @@ export function analyzeMarket(state: MarketState, label: string): MarketIntellig
     const hmm = state.hmm, regimeIndex = hmm.indexOf(Math.max(...hmm));
     const regime = (['QUIET', 'NORMAL', 'TURBULENT'] as const)[regimeIndex];
     const changeProbability = bayesianChangeProbability([...state.historyDigits, ...state.digits].slice(-2500));
-    const recentLossRates = contracts.map(c => c.lossRate30).filter((x): x is number => x !== null);
-    const meanLoss = recentLossRates.length ? recentLossRates.reduce((a, b) => a + b, 0) / recentLossRates.length : 0.4;
-    const acceleration = contracts.reduce((sum, c) => sum + Math.max(0, c.lossAcceleration ?? 0), 0) / contracts.length;
+    const matureLossRates = contracts.filter(c => c.settled >= 30).map(c => c.lossRate30).filter((x): x is number => x !== null);
+    const meanLoss = matureLossRates.length ? matureLossRates.reduce((a, b) => a + b, 0) / matureLossRates.length : 0.3;
+    const matureAcceleration = contracts.filter(c => c.settled >= 100);
+    const acceleration = matureAcceleration.length
+        ? matureAcceleration.reduce((sum, c) => sum + Math.max(0, c.lossAcceleration ?? 0), 0) / matureAcceleration.length
+        : 0;
     const worstDrawdown = Math.max(0, ...contracts.map(c => c.drawdown));
     const vol = Math.sqrt(Math.max(0, state.garchVariance)), volRisk = Math.min(1, Math.max(0, (vol - 1.5) / 4.5));
     const danger = Math.round(Math.min(100, Math.max(0,
@@ -247,7 +261,6 @@ export function analyzeMarket(state: MarketState, label: string): MarketIntellig
     )));
     const dangerBand = danger >= 80 ? 'CRITICAL' : danger >= 60 ? 'HIGH' : danger >= 40 ? 'ELEVATED' : danger >= 20 ? 'MODERATE' : 'LOW';
     const eligible = contracts.filter(c => c.watchScore !== null).sort((a, b) => (b.watchScore ?? 0) - (a.watchScore ?? 0));
-    const settled = contracts.reduce((sum, c) => sum + c.settled, 0);
     const batches = new Map<number, boolean[]>();
     for (const spec of CONTRACTS) {
         for (const trade of state.ledgers[spec.id].recent) {

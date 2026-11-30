@@ -89,14 +89,17 @@ const QuantIntelPage = () => {
                             if (result.accepted) publish();
                         });
                         if (alive) disposers.push(dispose); else dispose();
-                        const prices = await PremiumDerivApiService.ticksHistory(market.symbol, 1000);
+                        let prices: number[] = [];
+                        let historyError = '';
+                        try { prices = await PremiumDerivApiService.ticksHistory(market.symbol, 1000); }
+                        catch (error) { historyError = error instanceof Error ? error.message : String(error); }
                         if (!alive) return;
                         const digits = prices.map(price => {
                             try { return digitFromQuote(price, decimalsRef.current[market.symbol]); } catch { return -1; }
                         }).filter((d: number) => d >= 0);
                         runtimeRef.current.markets[market.symbol] = restoreMarket(market.symbol, persisted[market.symbol], digits);
-                        runtimeRef.current.statuses[market.symbol] = 'LIVE · SHADOW';
-                        runtimeRef.current.errors[market.symbol] = '';
+                        runtimeRef.current.statuses[market.symbol] = historyError ? 'LIVE · NO HISTORY' : 'LIVE · SHADOW';
+                        runtimeRef.current.errors[market.symbol] = historyError;
                         warmed = true; publish();
                     } catch (error) {
                         if (!alive) return;
@@ -125,9 +128,19 @@ const QuantIntelPage = () => {
     const settled = intelligence.reduce((sum, market) => sum + market.contracts.reduce((n, c) => n + c.settled, 0), 0);
     const open = Object.values(runtime.markets).reduce((sum, market) => sum + Object.keys(market.pending).length, 0);
     const liveTicks = intelligence.reduce((sum, market) => sum + (runtime.markets[market.symbol]?.acceptedTicks ?? 0), 0);
-    const leaders = intelligence.flatMap(market => market.contracts.filter(contract => contract.watchScore !== null)
+    const candidates = intelligence.flatMap(market => market.contracts
+        .filter(contract => contract.watchScore !== null && contract.pValue !== null)
         .map(contract => ({ market: market.label, symbol: market.symbol, ...contract, danger: market.danger })))
-        .filter(row => row.danger < 60).sort((a, b) => (b.watchScore ?? 0) - (a.watchScore ?? 0)).slice(0, 5);
+        .filter(row => row.danger < 60);
+    const byPValue = candidates.slice().sort((a, b) => (a.pValue ?? 1) - (b.pValue ?? 1));
+    const qValues = new Map<string, number>();
+    let runningQ = 1;
+    for (let i = byPValue.length - 1; i >= 0; i -= 1) {
+        runningQ = Math.min(runningQ, (byPValue[i].pValue ?? 1) * byPValue.length / (i + 1));
+        qValues.set(byPValue[i].symbol + '|' + byPValue[i].id, runningQ);
+    }
+    const leaders = candidates.filter(row => (qValues.get(row.symbol + '|' + row.id) ?? 1) <= 0.10)
+        .sort((a, b) => (b.watchScore ?? 0) - (a.watchScore ?? 0)).slice(0, 5);
 
     return (
         <div className='quant-intel'>
@@ -196,13 +209,13 @@ const QuantIntelPage = () => {
                         <div className='qi-mini-stats'><span>W <b>{c.wins}</b></span><span>L <b>{c.losses}</b></span><span>n <b>{c.settled}</b></span></div>
                         <div className='qi-trader-foot'><span>Loss streak <b>{c.lossStreak}</b></span><span>Max DD <b>{c.drawdown}u</b></span></div>
                         <div className='qi-trader-foot'><span>Loss velocity <b>{signed(c.lossVelocity, '')}</b></span><span>Acceleration <b>{signed(c.lossAcceleration, '')}</b></span></div>
-                        {c.watchScore !== null && active.danger < 60 ? <em className='qi-watch'>STATISTICAL WATCH · {c.watchScore.toFixed(0)}</em> : <em className='qi-neutral'>NO CONFIRMED EDGE</em>}
+                        {c.watchScore !== null && active.danger < 60 ? <em className='qi-watch'>PRELIMINARY SIGNAL · {c.watchScore.toFixed(0)}</em> : <em className='qi-neutral'>NO CONFIRMED EDGE</em>}
                     </article>
                 ))}</div>
                 <p className='qi-footnote'>Win-rate deviation is compared with the uniform-digit baseline. Without live Deriv proposal prices, payout-adjusted EV and profitability are intentionally unavailable.</p>
             </section>
             <section className='qi-section'>
-                <div className='qi-section-head'><div><span>05 / RESEARCH QUEUE</span><h2>Statistical watchlist</h2></div><small>95% one-sided Wilson lower bound above baseline · n ≥ 100</small></div>
+                <div className='qi-section-head'><div><span>05 / RESEARCH QUEUE</span><h2>Statistical watchlist</h2></div><small>BH-adjusted q ≤ 10% · 95% Wilson lower bound · n ≥ 100</small></div>
                 {leaders.length ? <div className='qi-watchlist'>{leaders.map(row => (
                     <button type='button' key={row.symbol + row.id} onClick={() => setSelected(row.symbol)}>
                         <b>{row.market}</b><span>{row.label}</span><strong>{signed(row.edgePp)}</strong><em>WATCH {row.watchScore?.toFixed(0)}</em>

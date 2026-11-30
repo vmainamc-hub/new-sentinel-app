@@ -19,12 +19,13 @@ Ticks are deduplicated by market epoch. If the observed time gap exceeds the mar
 - **Beta-Binomial change detector:** compares a recent shock frequency with its preceding baseline window.
 - **Distribution diagnostics:** digit entropy, rolling loss rates, loss velocity, loss acceleration, drawdown and multi-contract loss clustering.
 - **Risk composite:** combines these diagnostics into a 0–100 monitoring score. It is not a probability forecast.
+- **Multiple-testing control:** a normal-score p-value screen is adjusted across eligible market/contract candidates with Benjamini-Hochberg before candidates enter the global watchlist.
 
 The HMM emission parameters, GARCH coefficients and danger-score weights are transparent initial model settings. They require calibration and walk-forward evaluation before being treated as validated market models.
 
 ## Performance and economics
 
-The six contract baselines assume uniformly distributed last digits. The watchlist requires at least 100 settled observations and a one-sided 95% Wilson lower bound above the relevant baseline. This is a statistical screening signal only.
+The six contract baselines assume uniformly distributed last digits. The watchlist requires at least 100 settled observations, a one-sided 95% Wilson lower bound above the relevant baseline, and a Benjamini-Hochberg adjusted q-value at or below 10% across the eligible candidates. The p-value uses a normal-score approximation. This is a statistical screening signal only.
 
 The module does not claim profitability. It does not calculate payout-adjusted expected value because that requires contemporaneous Deriv proposal prices and contract payout terms. No proposal, buy, sell or account-balance operation is called by this module.
 
