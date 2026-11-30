@@ -90,6 +90,18 @@ export function contractWins(id: ContractId, digit: number): boolean {
         case 'O3': return digit >= 4;
     }
 }
+export function discardPendingAsUnconfirmed(state: MarketState): number {
+    let discarded = 0;
+    for (const spec of CONTRACTS) {
+        if (state.pending[spec.id]) {
+            state.ledgers[spec.id].unconfirmed += 1;
+            discarded += 1;
+        }
+    }
+    state.pending = {};
+    return discarded;
+}
+
 const pushBounded = <T,>(items: T[], item: T, limit: number) => {
     items.push(item);
     if (items.length > limit) items.splice(0, items.length - limit);
@@ -111,10 +123,7 @@ export function processLiveTick(
     const missedTickGap = state.lastEpoch > 0 && epoch - state.lastEpoch > expectedTickSeconds * 1.5;
     if (missedTickGap) {
         state.gaps += 1;
-        for (const spec of CONTRACTS) {
-            if (state.pending[spec.id]) state.ledgers[spec.id].unconfirmed += 1;
-        }
-        state.pending = {};
+        discardPendingAsUnconfirmed(state);
     }
     const settled: SettledTrade[] = [];
     for (const spec of CONTRACTS) {
