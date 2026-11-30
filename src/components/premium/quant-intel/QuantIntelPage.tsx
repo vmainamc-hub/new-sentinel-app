@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { PremiumDerivApiService } from '@/services/premium-deriv-api.service';
-import { analyzeMarket, CONTRACTS, createMarketState, digitFromQuote, MARKETS, processLiveTick, type MarketIntelligence, type MarketState, seedHistoricalModels } from './quant-engine';
+import { analyzeMarket, CONTRACTS, createMarketState, digitFromQuote, discardPendingAsUnconfirmed, MARKETS, processLiveTick, type MarketIntelligence, type MarketState, seedHistoricalModels } from './quant-engine';
 import './quant-intel.scss';
 
 const STORAGE_KEY = 'apex.sixfold-intelligence.shadow.v1';
@@ -34,14 +34,16 @@ const restoreMarket = (symbol: string, stored: any, historyDigits: number[]) => 
     state.kalman = stored.kalman ?? state.kalman;
     state.hmm = Array.isArray(stored.hmm) && stored.hmm.length === 3 ? stored.hmm : state.hmm;
     state.garchVariance = Number(stored.garchVariance) || state.garchVariance;
-    state.pending = {}; state.lastEpoch = 0;
+    state.pending = stored.pending && typeof stored.pending === 'object' ? stored.pending : {};
+    discardPendingAsUnconfirmed(state);
+    state.lastEpoch = 0;
     return state;
 };
 const saveRuntime = (runtime: RuntimeState) => {
     try {
         const payload: Record<string, any> = {};
         for (const [symbol, state] of Object.entries(runtime.markets)) payload[symbol] = {
-            ledgers: Object.fromEntries(CONTRACTS.map(spec => [spec.id, { ...state.ledgers[spec.id], recent: state.ledgers[spec.id].recent.slice(-100) }])), digits: state.digits, acceptedTicks: state.acceptedTicks,
+            ledgers: Object.fromEntries(CONTRACTS.map(spec => [spec.id, { ...state.ledgers[spec.id], recent: state.ledgers[spec.id].recent.slice(-100) }])), pending: state.pending, digits: state.digits, acceptedTicks: state.acceptedTicks,
             duplicateTicks: state.duplicateTicks, gaps: state.gaps, kalman: state.kalman,
             hmm: state.hmm, garchVariance: state.garchVariance,
         };
