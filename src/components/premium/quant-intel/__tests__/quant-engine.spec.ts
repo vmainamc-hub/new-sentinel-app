@@ -1,4 +1,4 @@
-import { analyzeMarket, bayesianChangeProbability, CONTRACTS, contractWins, createMarketState, digitFromQuote, historicalReplay, processLiveTick } from '../quant-engine';
+import { analyzeMarket, bayesianChangeProbability, discardPendingAsUnconfirmed, CONTRACTS, contractWins, createMarketState, digitFromQuote, historicalReplay, processLiveTick } from '../quant-engine';
 
 describe('Sixfold shadow contract definitions', () => {
     it('uses the six exact one-tick contract barriers', () => {
@@ -45,6 +45,14 @@ describe('one-tick cadence and idempotency', () => {
         expect(s.ledgers.U6.unconfirmed).toBe(1);
         expect(s.ledgers.U6.settled).toBe(0);
         expect(s.pending.U6?.entryEpoch).toBe(105);
+    });
+    it('records unsettled entries as unconfirmed when a session is restored', () => {
+        const s = createMarketState('R_10');
+        processLiveTick(s, { quote: 100.123, epoch: 100 }, 3);
+        expect(discardPendingAsUnconfirmed(s)).toBe(6);
+        expect(s.ledgers.U6.unconfirmed).toBe(1);
+        expect(s.ledgers.U6.settled).toBe(0);
+        expect(Object.keys(s.pending)).toHaveLength(0);
     });
     it('keeps historical replay separate from live results', () => {
         const s = createMarketState('R_10', [1, 2, 3, 4]);
