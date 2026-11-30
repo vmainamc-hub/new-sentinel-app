@@ -22,6 +22,7 @@ export type PremiumSection =
     | 'dtrader'
     | 'ai_bots'
     | 'digits_analysis'
+    | 'quant_intel'
     | 'sixfold'
     | 'ai_intel'
     | 'overlord'

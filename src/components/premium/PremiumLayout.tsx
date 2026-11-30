@@ -73,6 +73,7 @@ const SentinelAiBridge = lazy(() => import('./sentinel/SentinelAiBridge'));
 // Sixfold carries its own simulator and crowd model, so it also loads on demand.
 const SixfoldPage = lazy(() => import('./sixfold/SixfoldSimplePage'));
 const AiIntelPage = lazy(() => import('./ai-intel/AiIntelPage'));
+const QuantIntelPage = lazy(() => import('./quant-intel/QuantIntelPage'));
 const AiIntelBridge = lazy(() => import('./ai-intel/AiIntelBridge'));
 // Its runner trades on its own, so the bridge stays mounted on every tab (Run Panel hand-off, Stop sync, session-drop stop).
 const SixfoldBridge = lazy(() => import('./sixfold/sixfold-bridge'));
@@ -84,7 +85,7 @@ const ManualTraderPage = lazy(() => import('./manual-trader/ManualTraderPage'));
 const validSections: PremiumSection[] = [
     'dashboard', 'bot_ideas', 'quick_bot', 'bot_builder', 'free_bots', 'signal_ai', 'auto_trader', 'sentinel_ai',
     'manual_trading', 'manual_trader', 'bulk_trader', 'batch_trader', 'copy_trading', 'speedbot', 'calculator', 'pro_ai', 'analysis_tools',
-    'analysis_hub', 'charts', 'tradingview', 'dtrader', 'ai_bots', 'digits_analysis', 'sixfold', 'ai_intel',
+    'analysis_hub', 'charts', 'tradingview', 'dtrader', 'ai_bots', 'digits_analysis', 'quant_intel', 'sixfold', 'ai_intel',
     'overlord', 'elite_prime', 'signal_tools',
 ];
 
@@ -249,6 +250,7 @@ const PremiumLayout = observer(() => {
             case 'dtrader': return <Suspense fallback={<PremiumLoader />}><DTraderPage /></Suspense>;
             case 'ai_bots': return <AIBotsPage />;
             case 'digits_analysis': return <DigitsAnalysisPage openBotBuilder={openBotBuilder} />;
+            case 'quant_intel': return <Suspense fallback={<PremiumLoader />}><QuantIntelPage /></Suspense>;
             case 'sixfold': return <Suspense fallback={<PremiumLoader />}><SixfoldPage /></Suspense>;
             case 'ai_intel': return <Suspense fallback={<PremiumLoader />}><AiIntelPage /></Suspense>;
             // Overlord Pro, Elite Prime and Signal Tools stay mounted once opened (see Hub360Host), so they are not rendered here.
