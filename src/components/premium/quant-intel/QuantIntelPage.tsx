@@ -41,7 +41,7 @@ const saveRuntime = (runtime: RuntimeState) => {
     try {
         const payload: Record<string, any> = {};
         for (const [symbol, state] of Object.entries(runtime.markets)) payload[symbol] = {
-            ledgers: state.ledgers, digits: state.digits, acceptedTicks: state.acceptedTicks,
+            ledgers: Object.fromEntries(CONTRACTS.map(spec => [spec.id, { ...state.ledgers[spec.id], recent: state.ledgers[spec.id].recent.slice(-100) }])), digits: state.digits, acceptedTicks: state.acceptedTicks,
             duplicateTicks: state.duplicateTicks, gaps: state.gaps, kalman: state.kalman,
             hmm: state.hmm, garchVariance: state.garchVariance,
         };
@@ -189,7 +189,7 @@ const QuantIntelPage = () => {
                     <div className='qi-danger-track'><i style={{ width: `${active.danger}%` }} /></div>
                     <div className='qi-risk-breakdown'>
                         <Metric label='CHANGE-POINT' value={pct(active.changeProbability)} />
-                        <Metric label='MULTI-LOSS RATE' value={pct(active.coLossRate)} />
+                        <Metric label='MULTI-LOSS RATE' value={pct(active.multiLossRate)} />
                         <Metric label='MAX DRAWDOWN' value={Math.max(0, ...active.contracts.map(c => c.drawdown)) + 'u'} />
                         <Metric label='FEED GAPS' value={activeState.gaps} />
                         <Metric label='UNCONFIRMED' value={active.contracts.reduce((sum, c) => sum + (activeState.ledgers[c.id].unconfirmed || 0), 0)} />
