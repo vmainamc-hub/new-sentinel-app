@@ -8,7 +8,8 @@ import { contract_stages } from '@/constants/contract-stage';
 import { run_panel as run_panel_tabs } from '@/constants/run-panel';
 import { observer } from '@/external/bot-skeleton';
 import { readExecutionSpeed, SLOW_DELAY_MS } from '../execution-speed';
-import { isEngineKind, oracleScanner } from './oracle/oracle-engine';
+import { isEngineKind, oracleFeed, oracleScanner } from './oracle/oracle-engine';
+import { createEntryRunner } from '../overlord-engine/entry-runner';
 import {
   RECOVERY_TYPES, barrierRange, clampBarrier, defaultRecoveryBarrier, digitOfQuote, freshVh, needsBarrier,
   nextTrade, normalizeVh, tradeWins, vhAfterReal, vhAfterVirtual,
@@ -123,6 +124,30 @@ const Oracle = () => {
   const [recoveryType, setRecoveryType] = useState("OVER");
   const [recoveryBarrier, setRecoveryBarrier] = useState("3");
   const [useVirtualHook, setUseVirtualHook] = useState(false);
+
+  // Entry digit lab (the same one Overlord has): every digit signal comes with an entry digit, and Run waits for it ONCE,
+  // then keeps trading back to back until Stop (see oracle entryRunnerRef below).
+  const [useEntryDigit, setUseEntryDigitState] = useState(() => {
+    try { return window.localStorage.getItem('oracle_entry_digit') !== '0'; } catch { return true; }
+  });
+  const setUseEntryDigit = (on) => {
+    setUseEntryDigitState(on);
+    try { window.localStorage.setItem('oracle_entry_digit', on ? '1' : '0'); } catch { /* storage unavailable */ }
+  };
+  const [entryStrict, setEntryStrictState] = useState(() => {
+    try { return window.localStorage.getItem('oracle_entry_strict') === '1'; } catch { return false; }
+  });
+  const setEntryStrict = (on) => {
+    setEntryStrictState(on);
+    try { window.localStorage.setItem('oracle_entry_strict', on ? '1' : '0'); } catch { /* storage unavailable */ }
+  };
+  const useEntryDigitRef = useRef(useEntryDigit);
+  useEntryDigitRef.current = useEntryDigit;
+  const entryStrictRef = useRef(entryStrict);
+  entryStrictRef.current = entryStrict;
+  const [entryPanel, setEntryPanel] = useState(null); // what the Entry Digit Lab panel shows, null: nothing to show
+  const entryRunnerRef = useRef(null); // Run's wait for the entry digit (overlord-engine/entry-runner.ts), built once below
+  const durationRef = useRef("1");
   const [vhMode, setVhMode] = useState("STREAK");
   const [vhEnterLosses, setVhEnterLosses] = useState("2");
   const [vhReturnWins, setVhReturnWins] = useState("2");
@@ -446,7 +471,28 @@ const Oracle = () => {
 
   void handleStart;
 
-  
+  // ------------------ ENTRY DIGIT ------------------
+  // The wait lives in overlord-engine/entry-runner.ts (tested there with a fake socket). The page hands it the trading socket, the
+  // market and what to do when the digit prints. Built once; it reads everything through refs so the memoised socket handlers always
+  // reach the same runner. Only Even/Odd and Over/Under trades have a digit entry: nothing else is ever held back.
+  durationRef.current = duration;
+  if (!entryRunnerRef.current) {
+    entryRunnerRef.current = createEntryRunner({
+      ws: () => wsRef.current,
+      subs: () => tickSubsRef.current,
+      setSubs: (subs) => { tickSubsRef.current = subs; },
+      symbol: () => symbolRef.current,
+      duration: () => Math.max(1, parseInt(durationRef.current, 10) || 1),
+      enabled: () => useEntryDigitRef.current,
+      strict: () => entryStrictRef.current,
+      log: (message) => logMessage(message),
+      name: (id) => symbolNames[id] || id,
+      trade: () => requestProposalRef.current?.({ skipDelay: true, entryHit: true }),
+      setPanel: setEntryPanel,
+      now: () => Date.now(),
+    });
+  }
+
   // NOTE: requestProposal now uses symbolRef.current and contractTypeRef.current
   // What the next trade is: the scanned contract, or the recovery contract after a real loss (Over/Under tab).
   const chooseTrade = useCallback(() => {
@@ -467,6 +513,7 @@ const Oracle = () => {
   }, [transactions, run_panel]);
 
   const releaseTicks = useCallback(() => {
+    entryRunnerRef.current?.release(); // the entry digit's live feed went with the tick streams: the next wait reads fresh history
     const subs = tickSubsRef.current;
     if (subs.ws && subs.ws.readyState === WebSocket.OPEN && subs.symbols.size) {
       subs.ws.send(JSON.stringify({ forget_all: "ticks" }));
@@ -573,6 +620,15 @@ const Oracle = () => {
     }
 
     const plan = chooseTrade();
+
+    // Entry digit: a digit trade waits here for its entry digit to print on the live feed, paper trades too. The tick that prints it
+    // calls this again with entryHit. Once it has printed, the rest of the Run does not wait again (entry-runner: `entered`).
+    if (isEngineKind(tradeTypeRef.current) && !(opts && opts.entryHit)) {
+      const entryBarrier = plan.barrier !== null && plan.barrier !== undefined ? plan.barrier : 0;
+      if (entryRunnerRef.current?.arm(plan.type, entryBarrier, Math.max(1, parseInt(duration, 10) || 1))) return;
+      entryRunnerRef.current?.clearUsed(); // this trade has no entry digit, so its result must not count against one
+    }
+
     if (vhOnRef.current && vhStateRef.current.virtual && isEngineKind(tradeTypeRef.current)) {
       startVirtualTrade(plan);
       return;
@@ -643,6 +699,8 @@ const Oracle = () => {
     setIsRunning(false);
     isRunningRef.current = false;
     pendingProposalRef.current = false;
+    entryRunnerRef.current?.disarm(); // a trade waiting for its entry digit is dropped with the run
+    entryRunnerRef.current?.stopped();
 
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ forget_all: "proposal" }));
@@ -716,6 +774,7 @@ const Oracle = () => {
     });
     logMessage(`Virtual ${v.type}${v.barrier !== null ? ` ${v.barrier}` : ""} ${won ? "won" : "lost"} on paper (digit ${digit}). No money moved.`);
 
+    entryRunnerRef.current?.record(won); // the paper result counts against the entry digit like a real one
     const step = vhAfterVirtual(vhStateRef.current, won, vhConfigRef.current);
     const nextState = step.state;
     if (step.event === "returned") logMessage("Virtual Hook: the paper trades did it. Back to real money.");
@@ -730,6 +789,7 @@ const Oracle = () => {
   }, [client?.currency, pushPaper, releaseTicks]);
 
   const handleTradeSequence = useCallback((profit) => {
+    entryRunnerRef.current?.record(profit > 0); // the result goes back to the entry digit's lab
     if (useMartingaleRef.current) {
       currentStakeRef.current =
         profit <= 0
@@ -775,7 +835,11 @@ const Oracle = () => {
   const handleTradingSocketMessage = useCallback((event) => {
     const data = JSON.parse(event.data);
 
+    if (data.msg_type === "history" && entryRunnerRef.current?.onHistory(data)) return;
+    if (data.error && entryRunnerRef.current?.onHistoryError(data.echo_req, data.error.message)) return;
+
     if (data.msg_type === "tick") {
+      entryRunnerRef.current?.onTick(data.tick); // the live digit the entry wait is watching for
       onVirtualTick(data.tick);
       return;
     }
@@ -1192,6 +1256,7 @@ const Oracle = () => {
     }
 
     clearContractTracking();
+    entryRunnerRef.current?.disarm(); // a new run waits for its own first entry digit, from fresh history
     lastTradeWasLossRef.current = false;
     realLossStreakRef.current = 0;
     speedGateRef.current = false;
@@ -1655,6 +1720,7 @@ const syncSignalToBot = (signal) => {
     closeScanSockets();
     clearScanTimers();
     oracleScanner.stop();
+    if (!isRunningRef.current) setEntryPanel(null); // a new scan: the last signal's entry digit no longer applies
 
     setAnalysisStarted(true);
     setStrongestSignal(null);
@@ -1679,7 +1745,9 @@ const syncSignalToBot = (signal) => {
       onSignal: (signal, scan) => {
         if (session !== scanSessionRef.current) return;
         setEngineScan(scan);
-        presentSignal(signal, signal.barrier);
+        // Every digit signal comes with an entry digit, worked out from the history the scan already holds.
+        const entry = entryRunnerRef.current?.scan(signal.symbol, signal.contractType, signal.barrier ?? 0, oracleFeed.getLiveSeries()[signal.symbol]) ?? null;
+        presentSignal({ ...signal, entry }, signal.barrier);
       },
       onNone: (scan) => {
         if (session !== scanSessionRef.current) return;
@@ -1844,6 +1912,16 @@ const syncSignalToBot = (signal) => {
                 {flaggedMarkets.length > 3 ? ` +${flaggedMarkets.length - 3}` : ''}
               </p>
             )}
+            {strongestSignal.entry && (
+              <div className={`or-entry-chip is-${strongestSignal.entry.strength}`}>
+                <span className="or-entry-chip-label">🎯 ENTRY DIGIT</span>
+                <b className="or-entry-chip-digit">{strongestSignal.entry.digit}</b>
+                <span className="or-entry-chip-note">
+                  {strongestSignal.entry.strength === 'weak' ? 'weak: a timing choice, not an edge' : strongestSignal.entry.strength}
+                  {' · Run waits for it once, then trades on'}
+                </span>
+              </div>
+            )}
             {strongestSignal.checks?.length > 0 && (
               <details className="or-why">
                 <summary>Why this one</summary>
@@ -1938,6 +2016,37 @@ const syncSignalToBot = (signal) => {
           </div>
         )}
 
+        {entryPanel && isEngineTab && !analysisStarted && (
+          <div className={`or-card or-entry-lab is-${entryPanel.phase}`}>
+            <div className="or-entry-head">
+              <span className="or-entry-title">🎯 ENTRY DIGIT LAB</span>
+              <span className="or-entry-sub">{entryPanel.marketName} · {entryPanel.label}</span>
+            </div>
+            <div className="or-entry-now">{entryPanel.headline}</div>
+            {entryPanel.view && (
+              <>
+                <div className="or-entry-grid">
+                  {entryPanel.view.rows.map(r => (
+                    <div
+                      key={r.digit}
+                      className={`or-entry-cell is-${r.state}${entryPanel.entry && entryPanel.entry.digit === r.digit ? ' is-pick' : ''}`}
+                      title={`Entered right after a ${r.digit}: won ${Math.round(r.rate * 100)}% of ${r.n} (fair ${Math.round(entryPanel.view.fair * 100)}%), z ${r.z.toFixed(1)}, ${r.state}`}
+                    >
+                      <b>{r.digit}</b>
+                      <span>{r.n ? `${Math.round(r.rate * 100)}%` : '-'}</span>
+                      <i>{r.state}</i>
+                    </div>
+                  ))}
+                </div>
+                <p className="or-entry-foot">
+                  {entryPanel.view.ticks} ticks read · re-weighed on every tick, newest weighed most · the digit in use changed {entryPanel.view.switches} time
+                  {entryPanel.view.switches === 1 ? '' : 's'}. This chooses when to enter; it cannot make a contract more likely to win.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
         <div className="or-card or-settings">
           <div className="or-settings-grid">
             <label>
@@ -2012,6 +2121,23 @@ const syncSignalToBot = (signal) => {
                     </label>
                   )}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {isEngineTab && (
+            <div className="or-block">
+              <label className="or-toggle">
+                <input type="checkbox" aria-label="Entry digit" checked={useEntryDigit} onChange={(e) => setUseEntryDigit(e.target.checked)} disabled={isRunning} />
+                <span className="or-toggle-track" />
+              </label>
+              <div className={`or-block-body ${useEntryDigit ? '' : 'or-block-body--off'}`}>
+                <strong className="or-block-title">Entry digit lab</strong>
+                <span className="or-block-hint">Every signal comes with an entry digit. Run waits for it once, then keeps trading back to back until you stop.</span>
+                <label className="or-entry-strict">
+                  <input type="checkbox" aria-label="Strict entry digit" checked={entryStrict} onChange={(e) => setEntryStrict(e.target.checked)} disabled={isRunning || !useEntryDigit} />
+                  <span>Strict: stand aside while no digit holds up. Off: the best digit is used and labelled weak.</span>
+                </label>
               </div>
             </div>
           )}

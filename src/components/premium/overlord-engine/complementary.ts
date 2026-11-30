@@ -24,6 +24,48 @@ const shares = (digits: readonly number[]): number[] => {
     return c.map(n => (digits.length ? (n / digits.length) * 100 : 0));
 };
 
+/** The true extremes of a share table: green = the most frequent digit, red = the least frequent. Ties go to the lower digit. */
+const extremeBars = (pct: readonly number[]): { green: number; red: number } => {
+    let green = 0;
+    let red = 0;
+    for (let d = 1; d < 10; d += 1) {
+        if (pct[d] > pct[green]) green = d;
+        if (pct[d] < pct[red]) red = d;
+    }
+    return { green, red };
+};
+
+export type BarsRead = {
+    green: number;
+    red: number;
+    /** The digit the red bar must never be for this side: 1 for Over, 8 for Under. */
+    forbiddenRed: number;
+    /** Both bar rules hold. */
+    pass: boolean;
+    /** The red bar sits on the forbidden digit. */
+    forbidden: boolean;
+    checks: ComplementaryCheck[];
+};
+
+/** Just the two bar rules (green and red bar position), for tools that use them without the edge-digit rules. */
+export function readBars(allDigits: readonly number[], side: OuSide): BarsRead | null {
+    const digits = allDigits.slice(-COMPLEMENTARY_WINDOW);
+    if (digits.length < MIN_DIGITS) return null;
+    const { green, red } = extremeBars(shares(digits));
+    const forbiddenRed = side === 'OVER' ? 1 : 8;
+    const checks: ComplementaryCheck[] =
+        side === 'OVER'
+            ? [
+                  { name: 'green bar even', ok: green % 2 === 0, detail: `digit ${green}` },
+                  { name: 'red bar odd, never 1', ok: red % 2 === 1 && red !== forbiddenRed, detail: `digit ${red}` },
+              ]
+            : [
+                  { name: 'green bar odd', ok: green % 2 === 1, detail: `digit ${green}` },
+                  { name: 'red bar even, never 8', ok: red % 2 === 0 && red !== forbiddenRed, detail: `digit ${red}` },
+              ];
+    return { green, red, forbiddenRed, pass: checks.every(c => c.ok), forbidden: red === forbiddenRed, checks };
+}
+
 export function readComplementary(allDigits: readonly number[], side: OuSide): ComplementaryRead | null {
     const digits = allDigits.slice(-COMPLEMENTARY_WINDOW);
     if (digits.length < MIN_DIGITS) return null;
@@ -34,12 +76,7 @@ export function readComplementary(allDigits: readonly number[], side: OuSide): C
     const half = Math.floor(digits.length / 2);
     const older = shares(digits.slice(0, half))[edge];
     const newer = shares(digits.slice(half))[edge];
-    let green = 0;
-    let red = 0;
-    for (let d = 1; d < 10; d += 1) {
-        if (pct[d] > pct[green]) green = d;
-        if (pct[d] < pct[red]) red = d;
-    }
+    const { green, red } = extremeBars(pct);
     const f = (n: number) => n.toFixed(1);
 
     const checks: ComplementaryCheck[] = [

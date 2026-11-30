@@ -732,3 +732,145 @@ input:checked + .shub-toggle-track:before { transform: translateX(14px); }
 }
 .or-paper { font-size: 12px; font-weight: 700; color: var(--or-muted); }
 .or-paper--on { color: #b26a00; }
+
+/* ===== ENTRY DIGIT LAB (same panel as Overlord) ===== */
+.or-entry-chip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--or-line));
+    background: #e8f1fd);
+}
+.or-entry-chip.is-confirmed {
+    background: #e3f8ef);
+}
+.or-entry-chip.is-weak {
+    background: #e6faf5);
+}
+.or-entry-chip-label {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--or-muted);
+}
+.or-entry-chip-digit {
+    min-width: 30px;
+    padding: 2px 8px;
+    border-radius: 8px;
+    text-align: center;
+    font-size: 20px;
+    line-height: 1.2;
+    color: #fff;
+    background: var(--or-blue);
+}
+.or-entry-chip-note {
+    font-size: 11px;
+    color: var(--or-muted);
+}
+
+.or-entry-lab {
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 14px;
+    border: 1px solid var(--or-line));
+    background: #fff;
+    box-shadow: 0 2px 8px rgba(20,40,80,.08));
+}
+.or-entry-lab.is-waiting {
+    border-color: var(--or-teal);
+}
+.or-entry-lab.is-entered {
+    border-color: var(--or-green);
+}
+.or-entry-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.or-entry-title {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--or-blue);
+}
+.or-entry-sub {
+    font-size: 11px;
+    color: var(--or-muted);
+}
+.or-entry-now {
+    margin: 6px 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--or-ink);
+}
+.or-entry-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+}
+.or-entry-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding: 6px 2px;
+    border-radius: 10px;
+    border: 1px solid var(--or-line));
+    background: var(--or-soft);
+    color: var(--or-muted);
+}
+.or-entry-cell b {
+    font-size: 16px;
+    line-height: 1.2;
+    color: var(--or-ink);
+}
+.or-entry-cell span {
+    font-size: 11px;
+    font-weight: 700;
+}
+.or-entry-cell i {
+    font-size: 9px;
+    font-style: normal;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.or-entry-cell.is-confirmed {
+    background: #e3f8ef);
+    color: var(--or-green);
+}
+.or-entry-cell.is-leading {
+    background: #e8f1fd);
+    color: var(--or-blue);
+}
+.or-entry-cell.is-cooling {
+    background: #e6faf5);
+}
+.or-entry-cell.is-benched {
+    background: #fdecec);
+    color: #d64545;
+}
+.or-entry-cell.is-thin {
+    border-style: dashed;
+    opacity: 0.7;
+}
+.or-entry-cell.is-pick {
+    border-color: var(--or-blue);
+    box-shadow: 0 0 0 2px var(--or-blue);
+}
+.or-entry-foot {
+    margin: 10px 0 0;
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: var(--or-muted);
+}
+
+.or-entry-strict { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; font-size: 12px; color: var(--or-muted); }
+.or-entry-strict input { margin-top: 2px; }
+.or-block-body--off { opacity: 0.55; }
