@@ -13,6 +13,7 @@
     <variable id="var_ActiveSide">ActiveSide</variable>
     <variable id="var_WaitCount">WaitCount</variable>
     <variable id="var_TakeProfit">TakeProfit</variable>
+    <variable id="var_Message">Message</variable>
     <variable id="var_RatioRec">RatioRec</variable>
     <variable id="var_RatioNormal">RatioNormal</variable>
     <variable id="var_LossLevel">LossLevel</variable>
@@ -1432,14 +1433,46 @@
                           </block>
                         </value>
                         <statement name="DO0">
-                          <block type="notify" id="blk153">
-                            <field name="NOTIFICATION_TYPE">success</field>
-                            <field name="NOTIFICATION_SOUND">silent</field>
-                            <value name="MESSAGE">
-                              <block type="text" id="blk152">
-                                <field name="TEXT">Take profit reached - bot stopped</field>
+                          <block type="text_join" id="tp_join">
+                            <field name="VARIABLE" id="var_Message">Message</field>
+                            <statement name="STACK">
+                              <block type="text_statement" id="tp_s0">
+                                <value name="TEXT">
+                                  <block type="text" id="tp_t0">
+                                    <field name="TEXT">Congratulations! Target profit reached. Total profit:</field>
+                                  </block>
+                                </value>
+                                <next>
+                                  <block type="text_statement" id="tp_s1">
+                                    <value name="TEXT">
+                                      <block type="variables_get" id="tp_g1">
+                                        <field name="VAR" id="var_TotalProfit">TotalProfit</field>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="text_statement" id="tp_s2">
+                                        <value name="TEXT">
+                                          <block type="text" id="tp_t2">
+                                            <field name="TEXT">- well done, the bot has stopped.</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </next>
                               </block>
-                            </value>
+                            </statement>
+                            <next>
+                              <block type="notify" id="blk153">
+                                <field name="NOTIFICATION_TYPE">success</field>
+                                <field name="NOTIFICATION_SOUND">earned-money</field>
+                                <value name="MESSAGE">
+                                  <block type="variables_get" id="tp_g2">
+                                    <field name="VAR" id="var_Message">Message</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </next>
                           </block>
                         </statement>
                         <value name="IF1">

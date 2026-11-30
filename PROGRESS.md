@@ -740,6 +740,10 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - Fix: clicks inside `.blocklyWidgetDiv`, `.blocklyDropDownDiv` and `.blocklyTooltipDiv` no longer count as outside; `onWorkspaceResize()` does nothing while an input inside `.blocklyWidgetDiv` has focus (the resize after the keypad closes runs as before).
 - Checked: workspace.js syntax (node --check). NOT checked: tsc/eslint/jest (no node_modules here), and not tested on a phone or in a browser. Cause is inferred from code, not reproduced. If it still happens: note the device/browser and whether it is a block number in Bot Builder or a Quick Strategy field.
 
+## Free Bot 93: congratulatory message at target profit (2026-11-30)
+- When total profit reaches `TakeProfit` (500), the bot now shows "Congratulations! Target profit reached. Total profit: <amount> - well done, the bot has stopped." (success notification with the "Earned money" sound) before it stops. Before it was a silent "Take profit reached - bot stopped". Added the `Message` variable. Bot 92 not changed.
+- Checked: XML well-formed, unique ids, `validate-free-bots.js` passes. NOT checked: Bot Builder load or a run.
+
 ## Free Bot 93: trades all 13 markets like bot 92 (2026-11-30)
 - Request: make Masika Recovery Watch trade every market the way bot 92 does, instead of only 1HZ10V.
 - Change (`masika-recovery-watch-bot.xml`, name/description in `bots.json` and `domains/apex-sentinel.json`): the bot now watches the 13 volatility markets (`market_watch`) and, on each tick, checks them in rotation starting after the last market traded. The first market showing bot 93's own entry (a winning digit, a losing digit, then 2 winning digits in a row, arm times out after `MaxWait` 20 ticks) is traded via `trade_market`, Under 7. Recovery (Under 6 on any market, split martingale, cap, cooldown, recovery stop loss) is unchanged; in recovery a market also needs at least 5 of its last 10 ticks to be wins and the cooldown to be over.
