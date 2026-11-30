@@ -56,7 +56,7 @@ export type MarketIntelligence = {
     regime: 'QUIET' | 'NORMAL' | 'TURBULENT'; regimeProbability: number;
     regimeProbabilities: [number, number, number]; volatility: number; entropy: number;
     changeProbability: number; danger: number; dangerBand: 'LOW' | 'MODERATE' | 'ELEVATED' | 'HIGH' | 'CRITICAL';
-    contracts: ContractMetrics[]; topWatch: ContractMetrics | null; coLossRate: number | null; lastDigit: number | null;
+    contracts: ContractMetrics[]; topWatch: ContractMetrics | null; multiLossRate: number | null; lastDigit: number | null;
 };
 
 export const emptyLedger = (): ContractLedger => ({
@@ -279,7 +279,7 @@ export function analyzeMarket(state: MarketState, label: string): MarketIntellig
         regime, regimeProbability: hmm[regimeIndex], regimeProbabilities: [...hmm] as [number, number, number],
         volatility: vol, entropy: entropy(state.digits.slice(-500)), changeProbability, danger, dangerBand,
         contracts, topWatch: danger < 60 ? eligible[0] ?? null : null,
-        coLossRate: multiLossRate,
+        multiLossRate,
         lastDigit: state.digits.length ? state.digits[state.digits.length - 1] : state.historyDigits.length ? state.historyDigits[state.historyDigits.length - 1] : null,
     };
 }
