@@ -31,6 +31,6 @@ The module does not claim profitability. It does not calculate payout-adjusted e
 
 ## Data and persistence
 
-Live ticks use the existing `PremiumDerivApiService.subscribeTicks` shared TickHub. Settled shadow ledgers and bounded recent outcomes are stored in browser local storage. An open batch is discarded when the page reloads, preventing an unknown reconnect interval from becoming a fabricated one-tick result.
+Live ticks use the existing `PremiumDerivApiService.subscribeTicks` shared TickHub. Settled shadow ledgers and bounded recent outcomes are stored in browser local storage. An open batch is recorded as unconfirmed and discarded when the page reloads, preventing an unknown reconnect interval from becoming a fabricated one-tick result.
 
 Historical tick data is kept separately from live results. Browser-local persistence is not cross-device or server-side storage.
