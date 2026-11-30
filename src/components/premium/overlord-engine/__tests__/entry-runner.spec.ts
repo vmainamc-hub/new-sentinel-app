@@ -219,12 +219,33 @@ describe('entry runner: results, stop and scan', () => {
         t.runner.onTick(tick(5));
         t.runner.record(false);
         t.runner.record(false); // nothing in flight any more: ignored
-        t.runner.arm('OVER', 4, 1);
-        expect(t.runner.waiting).toBe(true);
         t.runner.disarm();
         t.runner.stopped();
         expect(t.runner.waiting).toBe(false);
         expect(t.panels[t.panels.length - 1]?.phase).toBe('idle');
+    });
+    test('after the first entry digit prints, the run trades continuously without waiting again', () => {
+        const t = setup();
+        expect(t.runner.arm('OVER', 4, 1)).toBe(true);
+        t.runner.onHistory(t.history(HABIT));
+        t.runner.onTick(tick(5)); // the entry digit: first trade fires
+        expect(t.trades()).toBe(1);
+        t.runner.record(true);
+        // every trade after the first goes out at once: arm says "do not hold it"
+        expect(t.runner.arm('OVER', 4, 1)).toBe(false);
+        expect(t.runner.arm('OVER', 3, 1)).toBe(false); // recovery barrier change does not restart the wait
+        expect(t.runner.waiting).toBe(false);
+        expect(t.trades()).toBe(1);
+    });
+    test('a new Run waits for its own first entry digit again', () => {
+        const t = setup();
+        t.runner.arm('OVER', 4, 1);
+        t.runner.onHistory(t.history(HABIT));
+        t.runner.onTick(tick(5));
+        expect(t.runner.arm('OVER', 4, 1)).toBe(false);
+        t.runner.disarm(); // Stop / new Run
+        expect(t.runner.arm('OVER', 4, 1)).toBe(true);
+        expect(t.runner.waiting).toBe(true);
     });
     test('a trade that went out without a digit does not count against one', () => {
         const t = setup();

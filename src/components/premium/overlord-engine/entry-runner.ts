@@ -84,6 +84,7 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
     let feed: Feed | null = null;
     let armed: Armed | null = null;
     let used: Used | null = null;
+    let entered: string | null = null; // the market whose entry digit already printed in this Run: from then on it trades continuously
     let shown: Target | null = null;
     let panelAt = Number.NEGATIVE_INFINITY;
 
@@ -176,6 +177,9 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
         arm(side: string, barrier: number, duration: number): boolean {
             if (!io.enabled() || !isEntrySide(side) || !overlordSpec(side, barrier)) return false;
             const market = io.symbol();
+            // The entry digit is only the way IN: once it has printed on this market, the Run keeps trading back to back without
+            // waiting for it again. A new Run, a Stop or another market starts the wait over.
+            if (market && entered === market) return false;
             if (!market || !ensureFeed(market)) return false;
             if (feed?.unusable) return false;
             if (!armed || armed.symbol !== market || armed.side !== side || armed.barrier !== barrier || armed.duration !== duration) {
@@ -241,6 +245,7 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
             const decision = entryGate(entry, digit);
             if (decision.fire) {
                 armed = null;
+                entered = due.symbol;
                 used = { symbol: due.symbol, side: due.side, barrier: due.barrier, duration: due.duration, digit };
                 io.log(`🎯 Entry digit ${digit} printed on ${io.name(due.symbol)}: sending ${contractLabel(due.side, due.barrier)} now.`);
                 show('entered', due);
@@ -273,6 +278,7 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
         disarm(): void {
             armed = null;
             used = null;
+            entered = null; // a new Run (or Stop) waits for its own first entry digit
         },
 
         /** Stop: the wait is dropped, the panel stays as a record. */
