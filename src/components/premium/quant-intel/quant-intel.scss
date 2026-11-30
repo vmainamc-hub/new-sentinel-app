@@ -41,3 +41,19 @@
 @media(max-width:850px){.quant-intel{padding:14px}.quant-intel .qi-overview{grid-template-columns:repeat(3,minmax(0,1fr))}.quant-intel .qi-detail-grid{grid-template-columns:1fr}.quant-intel .qi-trader-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.quant-intel .qi-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.quant-intel .qi-model-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.quant-intel .qi-watchlist button{grid-template-columns:1fr 1fr}.quant-intel .qi-header{flex-direction:column}}
 .quant-intel .qi-section .qi-table tbody tr{cursor:default}
+
+.quant-intel .qi-lab {
+    .qi-lab-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 8px}
+    .qi-lab-run,.qi-lab-stop{padding:9px 16px;border-radius:8px;border:1px solid var(--qi-cyan);background:transparent;color:var(--qi-cyan);font:700 10px 'DM Mono',monospace;letter-spacing:.8px;cursor:pointer}
+    .qi-lab-run:hover:not(:disabled){background:var(--qi-cyan);color:var(--qi-bg)}.qi-lab-run:disabled{opacity:.55;cursor:default}
+    .qi-lab-stop{border-color:var(--qi-line);color:var(--qi-muted)}
+    .qi-lab-stage{color:var(--qi-muted);font:600 10px 'DM Mono',monospace}
+    .qi-lab-bar{height:8px;background:#1b2b3d;border-radius:20px;overflow:hidden;margin-bottom:14px}.qi-lab-bar i{display:block;height:100%;background:var(--qi-cyan);border-radius:20px;transition:width .15s}
+    .qi-lab-headline{padding:12px 14px;border:1px solid var(--qi-line);border-left-width:4px;border-radius:9px;background:var(--qi-panel2);font-size:12px;line-height:1.5;margin-bottom:12px}
+    .qi-lab-headline.edge{border-left-color:#f1c56b}.qi-lab-headline.none{border-left-color:#6fcbb8}.qi-lab-headline.unclear{border-left-color:#8da2b8}
+    .qi-lab-finding{padding:12px 0;border-top:1px solid var(--qi-line)}.qi-lab-finding p{margin:6px 0 10px;font-size:11px;line-height:1.5}
+    .qi-lab-finding-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.qi-lab-finding-head h3{margin:0;font:700 13px Manrope,system-ui,sans-serif}
+    .qi-lab-verdict{border:1px solid currentColor;border-radius:20px;padding:4px 9px;font:700 9px 'DM Mono',monospace;white-space:nowrap}
+    .qi-lab-verdict.evidence{color:#f1c56b}.qi-lab-verdict.none{color:#6fcbb8}.qi-lab-verdict.unclear{color:#8da2b8}
+    .qi-lab-limits{margin:10px 0 0;padding-left:18px;color:var(--qi-muted);font-size:10px;line-height:1.55}
+}

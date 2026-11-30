@@ -7,6 +7,7 @@ import { CUSUM_DESIGN, readMarketDeterioration } from './deterioration';
 import { assessIntegrity, DATA_SOURCE } from './integrity';
 import { jointLossProfile, jointPosterior, marketGate, UNIFORM_CORRELATION } from './joint';
 import { benjaminiHochberg, digitUniformityTest, effectiveSampleSize, winRateAbove } from './statistics';
+import ReplayLabPanel from './ReplayLabPanel';
 import './quant-intel.scss';
 
 const STORAGE_KEY = 'apex.sixfold-intelligence.shadow.v1';
@@ -337,6 +338,7 @@ const QuantIntelPage = () => {
                     <tbody>{posterior.contracts.map(c => <tr key={c.id}><td><b>{c.label}</b></td><td>{pct(c.low)} – {pct(c.high)}</td><td>{pct(c.breakEven)}</td><td>{pct(c.pAboveBreakEven)}</td><td>{pct(c.pBest)}</td></tr>)}</tbody></table></div>}
                 <small className='qi-footnote'>The six contracts are nested functions of one digit, so they are judged from one joint posterior over the ten digits, not as six independent win rates. {posterior && posterior.driverDigits.length ? `Digits carrying the evidence: ${posterior.driverDigits.map(d => `${d.digit} (z ${d.z.toFixed(1)})`).join(', ')}.` : 'No single digit departs from fair at |z| ≥ 2.'} Watchlist candidates must beat the payout break-even at BH q ≤ 10%, inside a market whose digits are non-uniform at BH q ≤ 10%.</small>
             </section>}
+            <ReplayLabPanel selected={selected} label={active?.label ?? selected} quotes={quotes} decimals={decimalsRef.current} />
             <footer className='qi-footer'><span>VIRTUAL ONLY · NO ORDERS · MODEL STACK · KALMAN · 3-STATE HMM · GARCH(1,1) · BETA-BINOMIAL CHANGE DETECTION · CUSUM · EWMA</span><span>{lastSave ? 'LEDGER SAVED LOCALLY' : 'LOCAL SHADOW LEDGER'}</span></footer>
         </div>
     );
