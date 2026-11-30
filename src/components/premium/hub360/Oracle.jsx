@@ -1255,6 +1255,15 @@ const Oracle = () => {
       return;
     }
 
+    // The signal is now in use: its validity clock must not expire it under the run, including while it waits for the entry digit.
+    if (signalTimeout.current) {
+      clearTimeout(signalTimeout.current);
+      signalTimeout.current = null;
+    }
+    if (countdownInterval.current) {
+      clearInterval(countdownInterval.current);
+      countdownInterval.current = null;
+    }
     clearContractTracking();
     entryRunnerRef.current?.disarm(); // a new run waits for its own first entry digit, from fresh history
     lastTradeWasLossRef.current = false;
@@ -1698,15 +1707,20 @@ const syncSignalToBot = (signal) => {
 
     if (signalTimeout.current) clearTimeout(signalTimeout.current);
     signalTimeout.current = setTimeout(() => {
-      setStrongestSignal(null);
-      setPredictionDigit(null);
-      predictionDigitRef.current = null;
-      setAnalysisStarted(false);
-      closeScanSockets();
+      signalTimeout.current = null;
       if (countdownInterval.current) {
         clearInterval(countdownInterval.current);
         countdownInterval.current = null;
       }
+      // The validity clock only decides how long an UNUSED signal may be picked up. Once Run is on (it may still be waiting for the
+      // entry digit) the signal is locked in: wiping its barrier here is what left Over/Under with no barrier and no trades.
+      if (isRunningRef.current) return;
+      setStrongestSignal(null);
+      setPredictionDigit(null);
+      predictionDigitRef.current = null;
+      symbolRef.current = ''; // an expired signal cannot be run: Run asks for a fresh scan
+      setAnalysisStarted(false);
+      closeScanSockets();
     }, 60000);
   };
 
@@ -1875,7 +1889,7 @@ const syncSignalToBot = (signal) => {
               <span className={`or-signal-tag ${strongestSignal.tier === 'BEST' ? 'or-signal-tag--best' : ''}`}>
                 {strongestSignal.tier === 'BEST' ? 'Best available' : 'Signal found'}
               </span>
-              <span className="or-valid">Valid {signalTimeLeft}s</span>
+              <span className="or-valid">{isRunning ? 'In use' : signalTimeLeft > 0 ? `Valid ${signalTimeLeft}s` : 'Expired'}</span>
             </div>
             <div className="or-signal-main">
               <div className="or-signal-col">
