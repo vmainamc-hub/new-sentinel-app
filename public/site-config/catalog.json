@@ -86,6 +86,10 @@
     {
       "id": "digits_analysis",
       "label": "Digits Analysis"
+    },
+    {
+      "id": "quant_intel",
+      "label": "Sixfold Intelligence"
     }
   ],
   "defaults": {
@@ -110,7 +114,8 @@
       "analysis_tools",
       "calculator",
       "ai_bots",
-      "digits_analysis"
+      "digits_analysis",
+      "quant_intel"
     ],
     "colors": {
       "primary": "#e8b84a",
