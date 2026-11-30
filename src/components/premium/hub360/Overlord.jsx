@@ -196,6 +196,7 @@ const Overlord = () => {
     const [recoveryPrediction, setRecoveryPrediction] = useState('4'); // Upgrade: Recovery Prediction State
 
     const [isRunning, setIsRunning] = useState(false);
+    const [isStarting, setIsStarting] = useState(false); // Run pressed, still scanning for a market: the button then cancels the start
     const [useVirtualHook, setUseVirtualHook] = useState(false);
     const [requireOracle, setRequireOracle] = useState(true); // Even/Odd Find Market also needs the Oracle's six conditions
     // Rise/Fall and Even/Odd Find Market only give a signal when the latest ticks already show it dominating (most of the latest ticks are of that side).
@@ -220,6 +221,8 @@ const Overlord = () => {
     const baseStakeRef = useRef(1);
     const currentStakeRef = useRef(1);
     const isRunningRef = useRef(false);
+    const startingRef = useRef(false); // a start is waiting on its market scan
+    const startTokenRef = useRef(0); // changes when that start is cancelled, so it knows to stop
     const isAuthorizedRef = useRef(false);
     const isConnectingRef = useRef(false);
     const scanRunIdRef = useRef(0);
@@ -718,7 +721,9 @@ const Overlord = () => {
                 if (delay) {
                     if (!speedGateRef.current) {
                         speedGateRef.current = true;
+                        const gateRun = runIdRef.current;
                         window.setTimeout(() => {
+                            if (runIdRef.current !== gateRun) return; // Stop (or a new Run) came while it waited: this delay is void
                             speedGateRef.current = false;
                             if (isRunningRef.current) requestProposalRef.current?.({ skipDelay: true });
                         }, delay);
@@ -974,6 +979,11 @@ const Overlord = () => {
                     getDerivContractType(activeContractTypeRef.current);
                 const market = symbolRef.current;
 
+                if (!isRunningRef.current) {
+                    logMessage(
+                        '⚠️ Stop was pressed while this trade was already being bought, so Deriv accepted it. It settles on its own and no further trades will be placed.'
+                    );
+                }
                 logMessage(
                     `🛒 Trade executed: Contract #${contract_id} | Type: ${displayType} | Stake: ${currentStakeRef.current}`
                 );
@@ -1438,11 +1448,8 @@ const Overlord = () => {
     }, [run_panel?.has_open_contract, stopTradingBot]);
 
     // ------------------ BOT CONTROL ------------------
-    const handleStart = useCallback(async () => {
-        if (isRunning) {
-            handleStop();
-            return;
-        }
+    // Starting is not instant with "any market": the engines scan first. startToken lets Stop cancel a start that is still scanning.
+    const startRun = useCallback(async startToken => {
         const parityTrade = tradeType === 'EVEN' || tradeType === 'ODD';
         const riseFallTrade = tradeType === 'RISE' || tradeType === 'FALL';
         if (anyMarket && (tradeType === 'OVER' || tradeType === 'UNDER' || parityTrade || riseFallTrade)) {
@@ -1458,6 +1465,7 @@ const Overlord = () => {
                 } finally {
                     scanBusyRef.current = false;
                 }
+                if (startToken !== startTokenRef.current) return; // cancelled while waiting for that scan
             }
             // Once a market has been scanned for this kind of trade, Run trades it however long ago it was: no second scan.
             const pickKind = riseFallTrade ? 'rise-fall' : parityTrade ? 'parity' : 'over-under';
@@ -1475,6 +1483,7 @@ const Overlord = () => {
                 }
             }
         }
+        if (startToken !== startTokenRef.current) return; // cancelled during the scan: nothing is traded
         if (riseFallTrade && anyMarket && noReversalRef.current) {
             showToast(
                 'No signal: no reversal point was found, or the latest ticks do not show that side. Press Find Market again shortly.',
@@ -1581,9 +1590,7 @@ const Overlord = () => {
         connectTradingSocket,
         contractType,
         getStoredAuthContext,
-        handleStop,
         initialStake,
-        isRunning,
         requestProposal,
         run_panel,
         summary_card,
@@ -1591,6 +1598,33 @@ const Overlord = () => {
         targetProfit,
         transactions,
     ]);
+
+    const handleStart = useCallback(async () => {
+        if (isRunning) {
+            handleStop();
+            return;
+        }
+        if (startingRef.current) {
+            // Pressed again while the start is still scanning: cancel it, so no trade is placed once the scan ends.
+            startTokenRef.current += 1;
+            startingRef.current = false;
+            setIsStarting(false);
+            logMessage('Start cancelled. No trade was placed.');
+            return;
+        }
+        const startToken = startTokenRef.current + 1;
+        startTokenRef.current = startToken;
+        startingRef.current = true;
+        setIsStarting(true);
+        try {
+            await startRun(startToken);
+        } finally {
+            if (startTokenRef.current === startToken) {
+                startingRef.current = false;
+                setIsStarting(false);
+            }
+        }
+    }, [handleStop, isRunning, startRun]);
 
     useEffect(() => {
         observer.register('overlord.start', handleStart);
@@ -2593,8 +2627,8 @@ const Overlord = () => {
                     )}
 
                     <div className='sh-button-group'>
-                        <button className={isRunning ? 'sh-bot-stop' : 'sh-bot-run'} onClick={handleStart}>
-                            {isRunning ? '⏹ STOP BOT' : '▶ RUN BOT'}
+                        <button className={isRunning || isStarting ? 'sh-bot-stop' : 'sh-bot-run'} onClick={handleStart}>
+                            {isRunning ? '⏹ STOP BOT' : isStarting ? '⏹ CANCEL START' : '▶ RUN BOT'}
                         </button>
                     </div>
                 </div>
