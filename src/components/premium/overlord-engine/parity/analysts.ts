@@ -188,7 +188,7 @@ function runBear(input: PanelInputs): BearReview {
   if (virtual.worstStreak >= 5) {
     attacks.push({
       claim: `Losing streaks are realistic`,
-      evidence: `Worst simulated losing streak = ${virtual.worstStreak} — a DBot sequence could blow up before recovery`,
+      evidence: `Worst losing streak on the real ticks = ${virtual.worstStreak} — a DBot sequence could blow up before recovery`,
       weight: clamp01(virtual.worstStreak / 10),
     });
   }

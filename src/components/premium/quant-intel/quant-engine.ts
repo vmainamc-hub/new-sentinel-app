@@ -1,3 +1,6 @@
+import { decimalsFromPip, lastDigitAt } from './integrity';
+import { effectiveSampleSize, logGamma, normalSurvival, wilsonBounds } from './statistics';
+
 export type ContractId = 'U6' | 'U7' | 'U8' | 'O1' | 'O2' | 'O3';
 export type ContractSpec = { id: ContractId; label: string; side: 'UNDER' | 'OVER'; barrier: number; baseline: number };
 
@@ -41,6 +44,12 @@ export type MarketState = {
     ledgers: Record<ContractId, ContractLedger>; pending: Partial<Record<ContractId, PendingTrade>>;
     lastEpoch: number; lastQuote: number | null; acceptedTicks: number; duplicateTicks: number; gaps: number;
     kalman: KalmanState; hmm: [number, number, number]; garchVariance: number; updatedAt: number;
+    /** Feed audit counters (see integrity.ts). Every one of them is about ticks Deriv sent. */
+    outOfOrderTicks: number; wrongSymbolTicks: number; pipChanges: number; fallbackDigitTicks: number; tableMismatchTicks: number;
+    /** Decimal places the live digits were read at: Deriv's pip_size when it sent one. */
+    decimalsUsed: number | null;
+    /** Ticks restored from an earlier session's ledger, the number of sessions the ledger spans, and the history-to-live seam. */
+    restoredTicks: number; segments: number; historyLastEpoch: number; seamGapSeconds: number;
 };
 export type WindowSize = 20 | 50 | 100 | 200 | 500 | 1000 | 2500 | 5000;
 export const ANALYSIS_WINDOWS: readonly WindowSize[] = [20, 50, 100, 200, 500, 1000, 2500, 5000];
@@ -76,16 +85,14 @@ export const createMarketState = (symbol: string, historyDigits: number[] = []):
     pending: {}, lastEpoch: 0, lastQuote: null, acceptedTicks: 0, duplicateTicks: 0, gaps: 0,
     kalman: { estimate: 4.5, covariance: 8.25, innovation: 0, gain: 0 },
     hmm: [0.34, 0.46, 0.20], garchVariance: 5.5, updatedAt: 0,
+    outOfOrderTicks: 0, wrongSymbolTicks: 0, pipChanges: 0, fallbackDigitTicks: 0, tableMismatchTicks: 0, decimalsUsed: null,
+    restoredTicks: 0, segments: 1, historyLastEpoch: 0, seamGapSeconds: 0,
 });
 export function validDigit(value: unknown): value is number {
     return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 9;
 }
 export function digitFromQuote(quote: number, decimals: number): number {
-    if (!Number.isFinite(quote)) throw new Error('Quote must be finite');
-    const places = Math.max(0, Math.min(10, Math.trunc(decimals)));
-    const digit = Number(quote.toFixed(places).replace(/\D/g, '').slice(-1));
-    if (!validDigit(digit)) throw new Error('Could not extract the final digit from the quote');
-    return digit;
+    return lastDigitAt(quote, decimals);
 }
 export function contractWins(id: ContractId, digit: number): boolean {
     switch (id) {
@@ -114,22 +121,50 @@ const pushBounded = <T,>(items: T[], item: T, limit: number) => {
     if (items.length > limit) items.splice(0, items.length - limit);
 };
 
+export type LiveTick = { quote: number; epoch: number; id?: string | number; pip_size?: number | string; symbol?: string };
+
 /** Every accepted live tick settles the preceding batch and immediately becomes the next entry tick. */
 export function processLiveTick(
-    state: MarketState, tick: { quote: number; epoch: number; id?: string | number }, decimals: number
+    state: MarketState, tick: LiveTick, fallbackDecimals: number
 ): { state: MarketState; accepted: boolean; settled: SettledTrade[] } {
     const epoch = Math.trunc(Number(tick.epoch));
     const quote = Number(tick.quote);
     if (!Number.isFinite(epoch) || !Number.isFinite(quote)) return { state, accepted: false, settled: [] };
-    if (epoch <= state.lastEpoch) {
+    if (tick.symbol && tick.symbol !== state.symbol) {
+        state.wrongSymbolTicks += 1;
+        return { state, accepted: false, settled: [] };
+    }
+    if (epoch < state.lastEpoch) {
+        state.outOfOrderTicks += 1;
+        return { state, accepted: false, settled: [] };
+    }
+    if (epoch === state.lastEpoch) {
         state.duplicateTicks += 1;
         return { state, accepted: false, settled: [] };
     }
-    const digit = digitFromQuote(quote, decimals);
+    // Deriv's own pip_size decides the precision. The table is a fallback for a tick that did not carry one.
+    const fromPip = decimalsFromPip(tick.pip_size);
+    const decimals = fromPip ?? fallbackDecimals;
+    if (fromPip === null) state.fallbackDigitTicks += 1;
+    else if (fromPip !== fallbackDecimals) state.tableMismatchTicks += 1;
+    if (state.decimalsUsed !== null && state.decimalsUsed !== decimals) state.pipChanges += 1;
+    state.decimalsUsed = decimals;
+    const digit = lastDigitAt(quote, decimals);
+    return processDigit(state, digit, epoch, quote);
+}
+
+/**
+ * The one place a digit becomes a settled shadow trade and moves the models. Live ticks and historical replay both come
+ * through here, so a replayed result is produced by exactly the code that produces a live one.
+ */
+export function processDigit(
+    state: MarketState, digit: number, epoch: number, quote: number | null = null
+): { state: MarketState; accepted: boolean; settled: SettledTrade[] } {
     const expectedTickSeconds = state.symbol.startsWith('1HZ') ? 1 : 2;
     const missedTickGap = state.lastEpoch > 0 && epoch - state.lastEpoch > expectedTickSeconds * 1.5;
     if (missedTickGap) {
         state.gaps += 1;
+        if (state.acceptedTicks === 0 && state.historyLastEpoch > 0) state.seamGapSeconds = epoch - state.historyLastEpoch;
         discardPendingAsUnconfirmed(state);
     }
     const settled: SettledTrade[] = [];
@@ -167,6 +202,9 @@ export function processLiveTick(
     return { state, accepted: true, settled };
 }
 
+/** The contiguous series of real digits: Deriv's recent history, then this session's live ticks. */
+export const seriesOf = (state: MarketState): number[] => [...state.historyDigits, ...state.digits];
+
 /** Scalar Kalman filter: latent digit-level estimate with observation uncertainty. */
 function updateKalman(state: MarketState, digit: number) {
     const k = state.kalman, predicted = k.covariance + 0.035, innovation = digit - k.estimate;
@@ -189,17 +227,7 @@ function updateHmm(state: MarketState, digit: number) {
     const weighted = prior.map((p, i) => p * likelihood[i]), total = weighted.reduce((sum, p) => sum + p, 0) || 1;
     state.hmm = weighted.map(p => p / total) as [number, number, number];
 }
-const logBeta = (a: number, b: number) => {
-    const logGamma = (z: number): number => {
-        const c = [676.5203681218851, -1259.1392167224028, 771.3234287776531, -176.6150291621406, 12.507343278686905, -0.13857109526572012, 9.984369578019572e-6, 1.5056327351493116e-7];
-        if (z < 0.5) return Math.log(Math.PI) - Math.log(Math.sin(Math.PI * z)) - logGamma(1 - z);
-        z -= 1; let x = 0.9999999999998099;
-        c.forEach((v, i) => { x += v / (z + i + 1); });
-        const t = z + c.length - 0.5;
-        return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x);
-    };
-    return logGamma(a) + logGamma(b) - logGamma(a + b);
-};
+const logBeta = (a: number, b: number) => logGamma(a) + logGamma(b) - logGamma(a + b);
 /** Beta-Binomial Bayes factor comparing a shared shock rate with a recent-vs-baseline split. */
 export function bayesianChangeProbability(digits: readonly number[]): number {
     if (digits.length < 60) return 0;
@@ -215,31 +243,7 @@ export function bayesianChangeProbability(digits: readonly number[]): number {
     return odds / (1 + odds);
 }
 const lossRate = (values: readonly boolean[]) => values.length ? values.filter(v => !v).length / values.length : null;
-export function wilsonInterval(wins: number, n: number, z = 1.645): { low: number; high: number } {
-    if (n <= 0) return { low: 0, high: 1 };
-    const p = wins / n, z2 = z * z, den = 1 + z2 / n;
-    const center = (p + z2 / (2 * n)) / den;
-    const half = z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n)) / den;
-    return { low: Math.max(0, center - half), high: Math.min(1, center + half) };
-}
-function effectiveSampleSize(outcomes: readonly boolean[]): number {
-    const n = outcomes.length;
-    if (n < 3) return n;
-    const values = outcomes.map(value => value ? 1 : 0);
-    const mean = values.reduce((sum, value) => sum + value, 0) / n;
-    const denominator = values.reduce((sum, value) => sum + (value - mean) ** 2, 0);
-    if (!denominator) return n;
-    let lagOne = 0;
-    for (let i = 1; i < n; i += 1) lagOne += (values[i] - mean) * (values[i - 1] - mean);
-    const rho = Math.max(-0.95, Math.min(0.95, lagOne / denominator));
-    return Math.max(1, Math.min(n, n * (1 - rho) / (1 + rho)));
-}
-function normalSurvival(z: number): number {
-    if (z < 0) return 1 - normalSurvival(-z);
-    const t = 1 / (1 + 0.2316419 * z);
-    const density = Math.exp(-0.5 * z * z) / Math.sqrt(2 * Math.PI);
-    return density * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
-}
+export const wilsonInterval = wilsonBounds;
 function metricsFor(spec: ContractSpec, ledger: ContractLedger): ContractMetrics {
     const outcomes = ledger.outcomes, wRate = ledger.settled ? ledger.wins / ledger.settled : null;
     const rollingWinRate = outcomes.length ? outcomes.filter(Boolean).length / outcomes.length : null;
@@ -309,7 +313,7 @@ export function analyzeMarket(state: MarketState, label: string): MarketIntellig
     const contracts = CONTRACTS.map(spec => metricsFor(spec, state.ledgers[spec.id]));
     const hmm = state.hmm, regimeIndex = hmm.indexOf(Math.max(...hmm));
     const regime = (['QUIET', 'NORMAL', 'TURBULENT'] as const)[regimeIndex];
-    const changeProbability = bayesianChangeProbability([...state.historyDigits, ...state.digits].slice(-2500));
+    const changeProbability = bayesianChangeProbability(seriesOf(state).slice(-2500));
     const matureContracts = contracts.filter(c => c.settled >= 30 && c.lossRate30 !== null);
     const excessLoss = matureContracts.length
         ? matureContracts.reduce((sum, c) => sum + Math.max(0, (c.lossRate30 ?? (1 - c.baseline)) - (1 - c.baseline)), 0) / matureContracts.length

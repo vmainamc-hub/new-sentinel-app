@@ -921,14 +921,19 @@ interface VirtualTradeResult {
   worstStreak: number;   // worst losing streak observed
   stable: boolean;       // std-dev of win-rate across sub-batches is low
 }
-function monteCarloValidate(
+/**
+ * Replays the contract over the market's OWN recent ticks: one-tick settlement on every real digit, newest `runs` of them.
+ * Nothing is sampled or simulated. It used to draw random outcomes from the learned transition matrix, which only handed the
+ * matrix's own probabilities back as if they were trade results.
+ */
+function realTickReplay(
   contract: ParityContract,
   digits: number[],
-  tr: TransitionMatrix,
   runs = 400,
 ): VirtualTradeResult {
   const target: "EVEN" | "ODD" = contract === "BUY_EVEN" ? "EVEN" : "ODD";
-  const lastP = digits.length ? parityOf(digits[digits.length - 1]) : "EVEN";
+  const settled = digits.slice(-(runs + 1)).slice(1); // every tick after the first settles one one-tick trade
+  const n = settled.length;
   let wins = 0;
   let equity = 0;
   let peak = 0;
@@ -938,12 +943,8 @@ function monteCarloValidate(
   const batchWins: number[] = [];
   const batchSize = 50;
   let batchAcc = 0;
-  for (let i = 0; i < runs; i++) {
-    // Sample next parity from live transition matrix.
-    const p = lastP === "EVEN"
-      ? (Math.random() < tr.pEE ? "EVEN" : "ODD")
-      : (Math.random() < tr.pOE ? "EVEN" : "ODD");
-    const win = p === target;
+  for (let i = 0; i < n; i++) {
+    const win = parityOf(settled[i]) === target;
     if (win) { wins++; batchAcc++; equity += 0.95; curStreak = 0; }
     else { equity -= 1; curStreak++; if (curStreak > worstStreak) worstStreak = curStreak; }
     if (equity > peak) peak = equity;
@@ -951,17 +952,17 @@ function monteCarloValidate(
     if (dd > maxDD) maxDD = dd;
     if ((i + 1) % batchSize === 0) { batchWins.push(batchAcc / batchSize); batchAcc = 0; }
   }
-  const winRate = wins / runs;
+  const winRate = n ? wins / n : 0;
   const mu = batchWins.reduce((a, b) => a + b, 0) / Math.max(1, batchWins.length);
   const variance = batchWins.reduce((a, b) => a + (b - mu) ** 2, 0) / Math.max(1, batchWins.length);
   const std = Math.sqrt(variance);
   return {
-    runs,
+    runs: n,
     winRate,
-    expectedValue: winRate * 0.95 - (1 - winRate),
+    expectedValue: n ? winRate * 0.95 - (1 - winRate) : 0,
     maxDrawdown: maxDD,
     worstStreak,
-    stable: std < 0.09,
+    stable: n >= batchSize && std < 0.09,
   };
 }
 
@@ -983,8 +984,8 @@ function selfCritique(
   if (fluctuation > 45) notes.push(`Fluctuation ${fluctuation.toFixed(0)}% — noise band wide`);
   if (winner.conflicts.length >= 3) notes.push(`${winner.conflicts.length} engines still push the opposite side`);
   if (!vt.stable) notes.push(`Virtual trades not stable across batches`);
-  if (vt.winRate < 0.55) notes.push(`Simulated win-rate ${(vt.winRate * 100).toFixed(0)}% below 55% floor`);
-  if (vt.worstStreak >= 6) notes.push(`Worst simulated losing streak = ${vt.worstStreak}`);
+  if (vt.winRate < 0.55) notes.push(`Real-tick replay win-rate ${(vt.winRate * 100).toFixed(0)}% below 55% floor`);
+  if (vt.worstStreak >= 6) notes.push(`Worst losing streak on the real ticks = ${vt.worstStreak}`);
   return notes;
 }
 
@@ -1020,8 +1021,8 @@ function analyseEdgeStability(
   // Monte Carlo shape.
   if (vt.stable && vt.winRate >= 0.6) { score += 14; reasons.push(`Sim win-rate ${(vt.winRate * 100).toFixed(0)}% is stable across batches`); }
   else if (vt.stable) { score += 6; }
-  else { score -= 8; reasons.push(`Simulated win-rate is unstable batch-to-batch`); }
-  if (vt.worstStreak >= 6) { score -= 8; reasons.push(`Worst simulated streak ${vt.worstStreak} — drawdown risk`); }
+  else { score -= 8; reasons.push(`Real-tick win-rate is unstable batch-to-batch`); }
+  if (vt.worstStreak >= 6) { score -= 8; reasons.push(`Worst real-tick streak ${vt.worstStreak} — drawdown risk`); }
 
   // Environment.
   if (regime === "STABLE" || regime === "TRENDING" || regime === "EXPANDING") { score += 8; reasons.push(`Regime ${regime} favours edge persistence`); }
@@ -1464,7 +1465,7 @@ export function analyseMarketParity(
     // Every remaining condition contributes to reasoning, not rejection.
     // Compute virtual trades, self-critique, analyst / risk / stability panel
     // ONCE so the report always carries the full analyst stack.
-    const vt = monteCarloValidate(chosenContract, digits, transitions[2]);
+    const vt = realTickReplay(chosenContract, digits);
     const critique = selfCritique(winner, regime, hidden, manipulation, fluctuation, vt);
     const virtualOK = vt.winRate >= 0.55 && vt.stable && vt.expectedValue > 0 && vt.worstStreak < 8;
 

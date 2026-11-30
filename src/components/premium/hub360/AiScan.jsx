@@ -1,3 +1,4 @@
+import { fallbackDecimals } from '../overlord-engine/legacy';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { getHub360AuthContext, getHub360AuthenticatedUrl } from './auth360';
 import { useHub360Module } from './use-hub360-module';
@@ -273,7 +274,7 @@ const AiScan = () => {
     }, []);
 
     const extractDigit = (sId, price) => {
-        const dec = sId.startsWith('1HZ') || sId === 'R_100' ? 2 : sId === 'R_75' || sId === 'R_50' ? 4 : 3;
+        const dec = fallbackDecimals(sId); // Deriv's quote precision per market (1HZ30V / 1HZ90V have three decimals)
         const fixed = Number(price).toFixed(dec);
         return parseInt(fixed.split('.')[1]?.slice(-1) || fixed.slice(-1));
     };

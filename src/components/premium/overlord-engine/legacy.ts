@@ -7,9 +7,16 @@ export type OuSide = 'OVER' | 'UNDER';
 /** Ticks Overlord's original scan looked at. */
 export const LEGACY_WINDOW = 50;
 
-/** Decimal places Overlord has always assumed per market. Used only when Deriv does not send pip_size. */
-export const fallbackDecimals = (symbol: string): number =>
-    symbol.startsWith('1HZ') || symbol === 'R_100' ? 2 : symbol === 'R_75' || symbol === 'R_50' ? 4 : 3;
+/**
+ * Decimal places Deriv quotes each market at. Used ONLY when a tick or history response did not carry pip_size, which is the
+ * authoritative value. Not every 1-second market has two decimals: Volatility 30 (1s) and Volatility 90 (1s) have three, and
+ * reading them at two decimals returns a digit Deriv never settles on.
+ */
+export const FALLBACK_DECIMALS: Readonly<Record<string, number>> = {
+    R_10: 3, R_25: 3, R_50: 4, R_75: 4, R_100: 2,
+    '1HZ10V': 2, '1HZ25V': 2, '1HZ30V': 3, '1HZ50V': 2, '1HZ75V': 2, '1HZ90V': 3, '1HZ100V': 2,
+};
+export const fallbackDecimals = (symbol: string): number => FALLBACK_DECIMALS[symbol] ?? (symbol.startsWith('1HZ') ? 2 : 3);
 
 /** Last digit of a price at the market's own precision. */
 export const lastDigit = (price: number, decimals: number): number => {

@@ -40,3 +40,4 @@
 @media(max-width:1200px){.quant-intel .qi-trader-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:850px){.quant-intel{padding:14px}.quant-intel .qi-overview{grid-template-columns:repeat(3,minmax(0,1fr))}.quant-intel .qi-detail-grid{grid-template-columns:1fr}.quant-intel .qi-trader-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.quant-intel .qi-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.quant-intel .qi-model-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.quant-intel .qi-watchlist button{grid-template-columns:1fr 1fr}.quant-intel .qi-header{flex-direction:column}}
+.quant-intel .qi-section .qi-table tbody tr{cursor:default}

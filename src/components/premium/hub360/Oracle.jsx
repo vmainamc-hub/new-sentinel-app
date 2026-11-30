@@ -10,6 +10,7 @@ import { observer } from '@/external/bot-skeleton';
 import { readExecutionSpeed, SLOW_DELAY_MS } from '../execution-speed';
 import { isEngineKind, oracleFeed, oracleScanner } from './oracle/oracle-engine';
 import { createEntryRunner } from '../overlord-engine/entry-runner';
+import { fallbackDecimals } from '../overlord-engine/legacy';
 import {
   RECOVERY_TYPES, barrierRange, clampBarrier, defaultRecoveryBarrier, digitOfQuote, freshVh, needsBarrier,
   nextTrade, normalizeVh, tradeWins, vhAfterReal, vhAfterVirtual,
@@ -220,6 +221,7 @@ const Oracle = () => {
   const contractTypeRef = useRef(contractType); // tracks contract type (EVEN/ODD/... etc)
   const useMartingaleRef = useRef(useMartingale);
   const predictionDigitRef = useRef(predictionDigit);
+  const pipBySymbolRef = useRef({}); // decimal places Deriv reports per market (pip_size): the only trustworthy way to read a last digit
   const targetProfitRef = useRef(targetProfit);
   const stopLossRef = useRef(stopLoss);
   const martingaleMultiplierRef = useRef(martingaleMultiplier);
@@ -1599,6 +1601,7 @@ const Oracle = () => {
       if (!symbol || !data.history?.prices) return;
 
       tickData.current[symbol] = data.history.prices;
+      if (data.pip_size !== undefined && data.pip_size !== null) pipBySymbolRef.current[symbol] = pipDecimals(data.pip_size);
 
       const isPendingSymbol = pendingScanSymbolRef.current === symbol;
       if (isPendingSymbol) {
@@ -1629,7 +1632,8 @@ const Oracle = () => {
   };
 
   const extractDigit = (symbol, price) => {
-    const dec = (symbol.startsWith('1HZ') || symbol === 'R_100') ? 2 : (symbol === 'R_75' || symbol === 'R_50') ? 4 : 3;
+    // Deriv's own pip_size when the history response carried it; the shared fallback table only when it did not.
+    const dec = pipBySymbolRef.current[symbol] ?? fallbackDecimals(symbol);
     const fixed = Number(price).toFixed(dec);
     return parseInt(fixed.split('.')[1]?.slice(-1) || fixed.slice(-1));
   };
@@ -1820,13 +1824,13 @@ const syncSignalToBot = (signal) => {
 
     const best = sorted[0];
 
+    // The digit comes from the market's real ticks, never from a random number. DIFFERS only: the digit that has printed
+    // least often in the ticks just read (ties go to the lower digit). Rise/Fall has no digit.
     let generatedDigit = null;
-    if (best.contractType === 'OVER') {
-      generatedDigit = Math.floor(Math.random() * 4) + 1; // 1–4
-    } else if (best.contractType === 'UNDER') {
-      generatedDigit = Math.floor(Math.random() * 4) + 5; // 5–8
-    } else if (best.contractType === 'DIFFERS') {
-      generatedDigit = Math.floor(Math.random() * 4) + 5; // 5–8
+    if (best.contractType === 'DIFFERS') {
+      const counts = Array(10).fill(0);
+      (tickData.current[best.symbol] || []).forEach(price => { counts[extractDigit(best.symbol, price)] += 1; });
+      generatedDigit = counts.indexOf(Math.min(...counts));
     }
 
     presentSignal(best, generatedDigit);

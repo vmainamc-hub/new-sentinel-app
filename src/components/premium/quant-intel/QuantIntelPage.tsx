@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { PremiumDerivApiService } from '@/services/premium-deriv-api.service';
 import { useApiBase } from '@/hooks/useApiBase';
-import { analyzeMarket, ANALYSIS_WINDOWS, CONTRACTS, createMarketState, digitFromQuote, discardPendingAsUnconfirmed, historicalReplay, MARKETS, payoutEconomics, processLiveTick, type MarketIntelligence, type MarketState, seedHistoricalModels } from './quant-engine';
+import { analyzeMarket, ANALYSIS_WINDOWS, CONTRACTS, createMarketState, digitFromQuote, discardPendingAsUnconfirmed, historicalReplay, MARKETS, payoutEconomics, processLiveTick, seriesOf, type MarketIntelligence, type MarketState, seedHistoricalModels } from './quant-engine';
+import { CUSUM_DESIGN, readMarketDeterioration } from './deterioration';
+import { assessIntegrity, DATA_SOURCE } from './integrity';
+import { jointLossProfile, jointPosterior, marketGate, UNIFORM_CORRELATION } from './joint';
+import { benjaminiHochberg, digitUniformityTest, effectiveSampleSize, winRateAbove } from './statistics';
 import './quant-intel.scss';
 
 const STORAGE_KEY = 'apex.sixfold-intelligence.shadow.v1';
@@ -30,8 +34,11 @@ const restoreMarket = (symbol: string, stored: any, historyDigits: number[]) => 
             outcomes: Array.isArray(source.outcomes) ? source.outcomes.slice(-5000).map(Boolean) : [],
             recent: Array.isArray(source.recent) ? source.recent.slice(-100) : [], unconfirmed: Number(source.unconfirmed) || 0 };
     }
-    state.digits = Array.isArray(stored.digits) ? stored.digits.filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 9).slice(-2500) : [];
+    // Earlier sessions' digits are older than the history just fetched, so they are not put back: the series stays in order.
+    state.digits = [];
     state.acceptedTicks = Number(stored.acceptedTicks) || 0;
+    state.restoredTicks = state.acceptedTicks;
+    state.segments = (Number(stored.segments) || 1) + 1;
     state.duplicateTicks = Number(stored.duplicateTicks) || 0;
     state.gaps = Number(stored.gaps) || 0;
     state.kalman = stored.kalman ?? state.kalman;
@@ -48,7 +55,7 @@ const saveRuntime = (runtime: RuntimeState) => {
         for (const [symbol, state] of Object.entries(runtime.markets)) payload[symbol] = {
             ledgers: Object.fromEntries(CONTRACTS.map(spec => [spec.id, { ...state.ledgers[spec.id], recent: state.ledgers[spec.id].recent.slice(-100) }])), pending: state.pending, digits: state.digits, acceptedTicks: state.acceptedTicks,
             duplicateTicks: state.duplicateTicks, gaps: state.gaps, kalman: state.kalman,
-            hmm: state.hmm, garchVariance: state.garchVariance,
+            hmm: state.hmm, garchVariance: state.garchVariance, segments: state.segments,
         };
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch { /* Storage failure never stops the live research feed. */ }
@@ -65,6 +72,7 @@ const QuantIntelPage = () => {
     const currency = authData?.currency || 'USD';
     const [quotes, setQuotes] = useState<Record<string, ProposalQuote>>({});
     const runtimeRef = useRef<RuntimeState>(freshRuntime());
+    const lastReceivedRef = useRef<Record<string, number>>({});
     const decimalsRef = useRef<Record<string, number>>(Object.fromEntries(MARKETS.map(m => [m.symbol, m.decimals])));
     const [runtime, setRuntime] = useState<RuntimeState>(runtimeRef.current);
     const [selected, setSelected] = useState('R_100');
@@ -93,6 +101,7 @@ const QuantIntelPage = () => {
                     try {
                         const dispose = await PremiumDerivApiService.subscribeTicks(market.symbol, tick => {
                             if (!alive || !warmed) return;
+                            lastReceivedRef.current[market.symbol] = Date.now();
                             const result = processLiveTick(runtimeRef.current.markets[market.symbol], tick, decimalsRef.current[market.symbol]);
                             if (result.accepted) publish();
                         });
@@ -177,21 +186,28 @@ const QuantIntelPage = () => {
     const candidates = intelligence.flatMap(market => market.contracts
         .filter(contract => contract.effectiveN >= 100 && contract.pValue !== null)
         .map(contract => ({ market: market.label, symbol: market.symbol, ...contract, danger: market.danger })));
-    // Adjust across every mature hypothesis, not only contracts that passed the performance screen.
-    const byPValue = candidates.slice().sort((a, b) => (a.pValue ?? 1) - (b.pValue ?? 1));
-    const qValues = new Map<string, number>();
-    let runningQ = 1;
-    for (let i = byPValue.length - 1; i >= 0; i -= 1) {
-        runningQ = Math.min(runningQ, (byPValue[i].pValue ?? 1) * byPValue.length / (i + 1));
-        qValues.set(byPValue[i].symbol + '|' + byPValue[i].id, runningQ);
-    }
-    const leaders = candidates.map(row => {
+    // A contract is only a candidate when its win rate beats the PAYOUT BREAK-EVEN (ask / payout), not fair odds, after
+    // multiple-testing control across every mature contract, and only inside a market whose digits are not uniform.
+    const gate = marketGate(intelligence.map(m => ({ symbol: m.symbol, uniformityP: (runtime.markets[m.symbol] ? digitUniformityTest(seriesOf(runtime.markets[m.symbol]).slice(-2500)) : null)?.p ?? null })));
+    const tested = candidates.map(row => {
         const quote = quotes[quoteKey(row.symbol, row.id)];
-        const economics = quote ? payoutEconomics(row.rollingWinRate ?? row.winRate ?? 0, quote.askPrice, quote.payout) : null;
-        return { ...row, quote, economics };
-    }).filter(row => row.watchScore !== null && row.danger < 60 &&
-        (qValues.get(row.symbol + '|' + row.id) ?? 1) <= 0.10 && row.economics !== null && row.economics.expectedValue > 0)
+        const wins = Math.round((row.rollingWinRate ?? 0) * Math.min(row.settled, 5000));
+        const n = Math.min(row.settled, 5000);
+        const p = quote ? winRateAbove(wins, n, quote.askPrice / quote.payout, row.effectiveN).p : 1;
+        return { row, quote, p };
+    });
+    const qs = benjaminiHochberg(tested.map(t => t.p));
+    const leaders = tested.map((t, i) => ({ ...t.row, quote: t.quote, q: qs[i], economics: t.quote ? payoutEconomics(t.row.rollingWinRate ?? t.row.winRate ?? 0, t.quote.askPrice, t.quote.payout) : null }))
+        .filter(row => row.quote && row.danger < 60 && row.q <= 0.10 && gate[row.symbol]?.open && (row.economics?.expectedValue ?? 0) > 0)
         .sort((a, b) => (b.economics?.expectedValue ?? 0) - (a.economics?.expectedValue ?? 0)).slice(0, 5);
+    const activeSeries = activeState ? seriesOf(activeState) : [];
+    const integrity = activeState ? assessIntegrity(activeState, { now: Date.now(), lastReceivedAt: lastReceivedRef.current[selected] ?? null }) : null;
+    const deterioration = activeState ? readMarketDeterioration(activeState, activeSeries) : null;
+    const jointLoss = activeSeries.length >= 200 ? jointLossProfile(activeSeries.slice(-1000)) : null;
+    const breakEvens = Object.fromEntries(CONTRACTS.map(c => { const q = quotes[quoteKey(selected, c.id)]; return [c.id, q ? q.askPrice / q.payout : c.baseline / 0.95]; })) as Record<(typeof CONTRACTS)[number]['id'], number>;
+    const posterior = activeSeries.length >= 200 ? jointPosterior(activeSeries.slice(-2500), breakEvens) : null;
+    const quotedCount = CONTRACTS.filter(c => quotes[quoteKey(selected, c.id)]).length;
+    void effectiveSampleSize;
     const modelReadout = active ? [
         active.changeProbability >= 0.65 ? 'Change-point pressure elevated' : '',
         active.regime === 'TURBULENT' && active.regimeProbability >= 0.55 ? 'Turbulent regime dominant' : '',
@@ -284,14 +300,44 @@ const QuantIntelPage = () => {
                     <tbody>{historicalReplay(activeState.historyDigits).map(row => { const spec = CONTRACTS.find(c => c.id === row.id)!; return <tr key={row.id}><td><b>{spec.label}</b></td><td>{row.wins}</td><td>{row.losses}</td><td>{pct(row.rate)}</td><td>{pct(spec.baseline)}</td><td>{signed(row.rate === null ? null : (row.rate - spec.baseline) * 100)}</td></tr>; })}</tbody></table></div>}
             </section>
             <section className='qi-section'>
-                <div className='qi-section-head'><div><span>06 / RESEARCH QUEUE</span><h2>Statistical watchlist</h2></div><small>BH q ≤ 10% · 95% one-sided Wilson bound · n_eff ≥ 100</small></div>
+                <div className='qi-section-head'><div><span>06 / RESEARCH QUEUE</span><h2>Statistical watchlist</h2></div><small>Beats payout break-even · BH q ≤ 10% · non-uniform market gate · n_eff ≥ 100</small></div>
                 {leaders.length ? <div className='qi-watchlist'>{leaders.map(row => (
                     <button type='button' key={row.symbol + row.id} onClick={() => setSelected(row.symbol)}>
                         <b>{row.market}</b><span>{row.label}</span><strong>{row.economics ? (row.economics.expectedValue >= 0 ? '+' : '') + row.economics.expectedValue.toFixed(3) + ' ' + row.quote?.currency : '—'}</strong><em>EV / {row.quote?.askPrice.toFixed(2)} · q≤10%</em>
                     </button>
                 ))}</div> : <div className='qi-empty'>{Object.keys(quotes).length === 0 ? 'Payout quotes are unavailable; no EV ranking is shown yet.' : 'No candidate currently clears the statistical, danger and positive payout-adjusted EV filters.'}</div>}
             </section>
-            <footer className='qi-footer'><span>MODEL STACK · KALMAN · 3-STATE HMM · GARCH(1,1) · BETA-BINOMIAL CHANGE DETECTION</span><span>{lastSave ? 'LEDGER SAVED LOCALLY' : 'LOCAL SHADOW LEDGER'}</span></footer>
+            {integrity && <section className='qi-section'>
+                <div className='qi-section-head'><div><span>00 / DATA INTEGRITY</span><h2>Feed audit · {active?.label}</h2></div><b className={`qi-risk ${integrity.level === 'VERIFIED' ? 'low' : integrity.level === 'DEGRADED' ? 'elevated' : integrity.level === 'WARMING' ? 'moderate' : 'critical'}`}>{integrity.level}</b></div>
+                <div className='qi-model-grid'>
+                    <Metric label='SOURCE' value='Deriv' note={DATA_SOURCE} />
+                    <Metric label='LIVE THIS SESSION' value={integrity.liveTicks.toLocaleString()} note={`${integrity.restoredTicks.toLocaleString()} earlier-session ledger ticks`} />
+                    <Metric label='HISTORY TICKS' value={integrity.historyTicks.toLocaleString()} note='Deriv ticks_history, warm-up only' />
+                    <Metric label='PRECISION' value={activeState?.decimalsUsed ?? '—'} note={activeState && activeState.fallbackDigitTicks ? `${activeState.fallbackDigitTicks} ticks on fallback table` : 'Deriv pip_size'} />
+                    <Metric label='GAP / DUPLICATE' value={`${(integrity.gapRate * 100).toFixed(1)}% / ${(integrity.duplicateRate * 100).toFixed(0)}%`} />
+                    <Metric label='DIGIT UNIFORMITY p' value={integrity.uniformityP === null ? '—' : integrity.uniformityP.toExponential(1)} note='Fair digits are uniform' />
+                </div>
+                <small className='qi-footnote'>{integrity.issues.length ? integrity.issues.map(i => i.text).join(' ') : 'No integrity issue found.'} Nothing on this page is generated or simulated: every digit is read from a tick Deriv sent. {integrity.trusted ? '' : 'Statistics below are NOT trustworthy until this clears.'}</small>
+            </section>}
+            {deterioration && <section className='qi-section'>
+                <div className='qi-section-head'><div><span>07 / EARLY DETERIORATION</span><h2>Loss-pattern change · {active?.label}</h2></div><b className={`qi-risk ${deterioration.level === 'STABLE' ? 'low' : deterioration.level === 'WATCH' ? 'moderate' : deterioration.level === 'WARNING' ? 'high' : 'critical'}`}>{deterioration.level}</b></div>
+                <div className='qi-table-wrap'><table className='qi-table'><thead><tr><th>CONTRACT</th><th>LEVEL</th><th>CUSUM / {CUSUM_DESIGN.h}</th><th>EWMA z</th><th>STREAK</th><th>CLUSTER p</th><th>LAST 50 LOSS</th></tr></thead>
+                    <tbody>{deterioration.contracts.map(c => <tr key={c.id}><td><b>{c.id}</b></td><td>{c.level}</td><td>{c.cusum.toFixed(1)}</td><td>{c.ewmaZ === null ? '—' : c.ewmaZ.toFixed(1)}</td><td>{c.streak}</td><td>{c.clusterP === null ? '—' : c.clusterP.toFixed(3)}</td><td>{pct(c.recentLossRate)} <small>fair {pct(c.expectedLossRate)}</small></td></tr>)}</tbody></table></div>
+                <small className='qi-footnote'>Digit mix {deterioration.pattern.p === null ? 'needs more ticks' : deterioration.pattern.shifted ? `CHANGED (p ${deterioration.pattern.p.toExponential(1)}), digit ${deterioration.pattern.risingDigit?.digit} rising ${signed(deterioration.pattern.risingDigit?.deltaPp ?? null)}` : 'stable'}. The CUSUM adds up small persistent loss excesses; on fair digits it false-alarms about once per {CUSUM_DESIGN.falseAlarmTicks} ticks per contract. It reports a changed loss pattern, not the next digit.</small>
+            </section>}
+            {jointLoss && <section className='qi-section'>
+                <div className='qi-section-head'><div><span>08 / SIX CONTRACTS, ONE DIGIT</span><h2>Joint analysis · {active?.label}</h2></div><small>{quotedCount}/6 real payout quotes{quotedCount < 6 ? ' · missing ones assume a 5% margin' : ''}</small></div>
+                <div className='qi-model-grid'>
+                    <Metric label='MULTI-LOSS (3+ OF 6)' value={pct(jointLoss.multiLossShare)} note={`fair digits give ${pct(jointLoss.multiLossExpected)} · z ${jointLoss.multiLossZ === null ? '—' : jointLoss.multiLossZ.toFixed(1)}`} />
+                    <Metric label='LOSS-COUNT SHAPE p' value={jointLoss.p === null ? '—' : jointLoss.p.toFixed(3)} note='vs fair-digit distribution' />
+                    <Metric label='P(ANY REAL EDGE)' value={posterior ? pct(posterior.pAnyEdge) : '—'} note='Posterior, beats payout break-even' />
+                    <Metric label='NESTED U6-U7 |ρ|' value={UNIFORM_CORRELATION[0][1].toFixed(2)} note='Structural, even on fair digits' />
+                </div>
+                {posterior && <div className='qi-table-wrap'><table className='qi-table'><thead><tr><th>CONTRACT</th><th>WIN PROB (90%)</th><th>BREAK-EVEN</th><th>P(ABOVE BREAK-EVEN)</th><th>P(BEST OF SIX)</th></tr></thead>
+                    <tbody>{posterior.contracts.map(c => <tr key={c.id}><td><b>{c.label}</b></td><td>{pct(c.low)} – {pct(c.high)}</td><td>{pct(c.breakEven)}</td><td>{pct(c.pAboveBreakEven)}</td><td>{pct(c.pBest)}</td></tr>)}</tbody></table></div>}
+                <small className='qi-footnote'>The six contracts are nested functions of one digit, so they are judged from one joint posterior over the ten digits, not as six independent win rates. {posterior && posterior.driverDigits.length ? `Digits carrying the evidence: ${posterior.driverDigits.map(d => `${d.digit} (z ${d.z.toFixed(1)})`).join(', ')}.` : 'No single digit departs from fair at |z| ≥ 2.'} Watchlist candidates must beat the payout break-even at BH q ≤ 10%, inside a market whose digits are non-uniform at BH q ≤ 10%.</small>
+            </section>}
+            <footer className='qi-footer'><span>VIRTUAL ONLY · NO ORDERS · MODEL STACK · KALMAN · 3-STATE HMM · GARCH(1,1) · BETA-BINOMIAL CHANGE DETECTION · CUSUM · EWMA</span><span>{lastSave ? 'LEDGER SAVED LOCALLY' : 'LOCAL SHADOW LEDGER'}</span></footer>
         </div>
     );
 };
