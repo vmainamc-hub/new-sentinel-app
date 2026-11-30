@@ -280,7 +280,7 @@ export function analyzeMarket(state: MarketState, label: string): MarketIntellig
         volatility: vol, entropy: entropy(state.digits.slice(-500)), changeProbability, danger, dangerBand,
         contracts, topWatch: danger < 60 ? eligible[0] ?? null : null,
         coLossRate: multiLossRate,
-        lastDigit: state.digits.at(-1) ?? state.historyDigits.at(-1) ?? null,
+        lastDigit: state.digits.length ? state.digits[state.digits.length - 1] : state.historyDigits.length ? state.historyDigits[state.historyDigits.length - 1] : null,
     };
 }
 /** Warm-starts latent-state filters from historical ticks without creating live shadow trades. */
