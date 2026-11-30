@@ -740,6 +740,13 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - Fix: clicks inside `.blocklyWidgetDiv`, `.blocklyDropDownDiv` and `.blocklyTooltipDiv` no longer count as outside; `onWorkspaceResize()` does nothing while an input inside `.blocklyWidgetDiv` has focus (the resize after the keypad closes runs as before).
 - Checked: workspace.js syntax (node --check). NOT checked: tsc/eslint/jest (no node_modules here), and not tested on a phone or in a browser. Cause is inferred from code, not reproduced. If it still happens: note the device/browser and whether it is a block number in Bot Builder or a Quick Strategy field.
 
+## Free Bot 92: never fall back to Under 8 in the middle of recovery (2026-11-30)
+- Complaint: during recovery the bot sometimes went back to the base barrier (Under 8) instead of firing the recovery barrier.
+- Cause (read from the XML): after a lost trade the bot sets the barrier to the recovery barrier, counts `Recovery step`, and when the count passed `Max recovery steps` (6) it called `Reset recovery`, which clears the loss pool, sets recovery off and puts the barrier back to Under 8 while still in losses. Recovery was only meant to end when the loss pool was paid back.
+- Fix: that branch now calls `Update recovery stake` like every other step, so recovery continues at the recovery barrier (stake still capped by `Max stake`) until the loss pool is cleared. `Max recovery steps` is now unused. Recovery ends only when a win clears the pool; Stop loss (if set) still halts the bot.
+- Same cap exists in bot 91 (`under-8-digit9-hunter-13-markets.xml`); not changed.
+- Checked: XML well-formed, `validate-free-bots.js` passes. NOT checked: Bot Builder load or a live/demo run.
+
 ## Free Bot 92: Under 8 Digit-9 Hunter, recovery Under 6 (2026-11-27)
 - [x] `public/free-bots/uploads/apex-sentinel/apex-library/under-8-digit9-hunter-recovery-under-6-13-markets.xml` (id `under-8-digit9-hunter-recovery-under-6-13-markets`), listed in `bots.json` and `domains/apex-sentinel.json` (92 bots).
 - Same as bot 91 except: recovery trades Under 6 (was Over 3); digits 0 and 1 must each be under 10% of the last 1000 ticks (variable `Max digit 0 and 1 percent`); the "most increasing" digit must be 0-5. Green odd digit, red even digit, digit 9 at 10.2%+, the high-run rule and the split martingale are unchanged.
