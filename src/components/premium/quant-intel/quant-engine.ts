@@ -168,7 +168,7 @@ function updateHmm(state: MarketState, digit: number) {
     const previous = state.digits.length > 1 ? state.digits[state.digits.length - 2] : digit;
     const move = Math.abs(digit - previous), means = [1.2, 3.0, 5.2], sigmas = [1.25, 1.75, 2.15];
     const transition = [[0.91, 0.08, 0.01], [0.07, 0.86, 0.07], [0.03, 0.12, 0.85]];
-    const prior = transition.map((row, next) => row.reduce((sum, p, from) => sum + state.hmm[from] * transition[from][next], 0));
+    const prior = transition.map((row, next) => row.reduce((sum, _probability, from) => sum + state.hmm[from] * transition[from][next], 0));
     const likelihood = means.map((mean, i) => Math.exp(-0.5 * ((move - mean) / sigmas[i]) ** 2) / sigmas[i]);
     const weighted = prior.map((p, i) => p * likelihood[i]), total = weighted.reduce((sum, p) => sum + p, 0) || 1;
     state.hmm = weighted.map(p => p / total) as [number, number, number];
