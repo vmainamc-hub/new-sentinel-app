@@ -740,6 +740,13 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - Fix: clicks inside `.blocklyWidgetDiv`, `.blocklyDropDownDiv` and `.blocklyTooltipDiv` no longer count as outside; `onWorkspaceResize()` does nothing while an input inside `.blocklyWidgetDiv` has focus (the resize after the keypad closes runs as before).
 - Checked: workspace.js syntax (node --check). NOT checked: tsc/eslint/jest (no node_modules here), and not tested on a phone or in a browser. Cause is inferred from code, not reproduced. If it still happens: note the device/browser and whether it is a block number in Bot Builder or a Quick Strategy field.
 
+## Bot Builder run panel: no extra trade after Stop (2026-11-30)
+- Complaint: after pressing Stop in the run panel one more trade is sometimes placed, and it is often a loss.
+- Cause (read from `tradeEngine/trade/Purchase.js`, not reproduced live): Stop sets the interpreter's `stopped` flag, but the purchase code never looked at it. A purchase already waiting in the Slow-mode delay (2 s) still ran after Stop, and a buy request that was being retried (`doUntilDone` / `recoverFromError`) kept retrying and could still go out.
+- Fix: `Purchase.js` now checks the flag in `purchase()`, at the start of `purchaseNow()` (which also covers Virtual Hook paper trades) and before every send and every retry of the buy request. New spec `trade/__tests__/purchase-after-stop.spec.js`.
+- Not changeable: a buy request already sent to Deriv before Stop goes through and is settled as normal; the Stop-with-open-contract behaviour is unchanged.
+- Checked: both files parse (esbuild). NOT checked: jest (no node_modules here), a live run. Overlord has its own engine and was fixed separately (68d04ec).
+
 ## Free Bot 93: congratulatory message at target profit (2026-11-30)
 - When total profit reaches `TakeProfit` (500), the bot now shows "Congratulations! Target profit reached. Total profit: <amount> - well done, the bot has stopped." (success notification with the "Earned money" sound) before it stops. Before it was a silent "Take profit reached - bot stopped". Added the `Message` variable. Bot 92 not changed.
 - Checked: XML well-formed, unique ids, `validate-free-bots.js` passes. NOT checked: Bot Builder load or a run.

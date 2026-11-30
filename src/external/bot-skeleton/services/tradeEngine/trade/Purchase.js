@@ -6,6 +6,8 @@ import { purchaseSuccessful } from './state/actions';
 import { BEFORE_PURCHASE } from './state/constants';
 
 let delayIndex = 0;
+// Returned instead of a buy response when Stop was pressed before the buy request could be sent.
+const STOPPED_BEFORE_BUY = Symbol('stopped-before-buy');
 let purchase_reference;
 
 // Slow execution mode (bottom bar switch): wait before each purchase. Fast (default) does not wait.
@@ -23,7 +25,13 @@ const getExecutionDelay = () => {
 
 export default Engine =>
     class Purchase extends Engine {
+        // True once Stop was pressed (the interpreter scope is flagged stopped). Nothing may be bought after that.
+        isPurchaseStopped() {
+            return Boolean(this.$scope?.stopped);
+        }
+
         purchase(contract_type) {
+            if (this.isPurchaseStopped()) return Promise.resolve();
             // Virtual trades must follow the live tick stream immediately; only real trades use slow mode.
             const delay = this.vhIsVirtualNext?.() ? 0 : getExecutionDelay();
             if (!delay) return this.purchaseNow(contract_type);
@@ -31,6 +39,11 @@ export default Engine =>
         }
 
         purchaseNow(contract_type) {
+            // Stop was pressed (for example during the Slow-mode wait): do not buy.
+            if (this.isPurchaseStopped()) {
+                return Promise.resolve();
+            }
+
             // Prevent calling purchase twice
             if (this.store.getState().scope !== BEFORE_PURCHASE) {
                 return Promise.resolve();
@@ -76,10 +89,14 @@ export default Engine =>
                 });
             };
 
+            const onResult = response => (response === STOPPED_BEFORE_BUY ? undefined : onSuccess(response));
+
             if (this.is_proposal_subscription_required) {
                 const { id, askPrice } = this.selectProposal(contract_type);
 
-                const action = () => api_base.api.send({ buy: id, price: askPrice });
+                // Checked again on every retry, so a buy that is being retried cannot go out after Stop.
+                const action = () =>
+                    this.isPurchaseStopped() ? Promise.resolve(STOPPED_BEFORE_BUY) : api_base.api.send({ buy: id, price: askPrice });
 
                 this.isSold = false;
 
@@ -89,7 +106,7 @@ export default Engine =>
                 });
 
                 if (!this.options.timeMachineEnabled) {
-                    return doUntilDone(action).then(onSuccess);
+                    return doUntilDone(action).then(onResult);
                 }
 
                 return recoverFromError(
@@ -112,10 +129,11 @@ export default Engine =>
                     },
                     ['PriceMoved', 'InvalidContractProposal'],
                     delayIndex++
-                ).then(onSuccess);
+                ).then(onResult);
             }
             const trade_option = tradeOptionToBuy(contract_type, this.tradeOptions);
-            const action = () => api_base.api.send(trade_option);
+            const action = () =>
+                this.isPurchaseStopped() ? Promise.resolve(STOPPED_BEFORE_BUY) : api_base.api.send(trade_option);
 
             this.isSold = false;
 
@@ -125,7 +143,7 @@ export default Engine =>
             });
 
             if (!this.options.timeMachineEnabled) {
-                return doUntilDone(action).then(onSuccess);
+                return doUntilDone(action).then(onResult);
             }
 
             return recoverFromError(
@@ -144,7 +162,7 @@ export default Engine =>
                 },
                 ['PriceMoved', 'InvalidContractProposal'],
                 delayIndex++
-            ).then(onSuccess);
+            ).then(onResult);
         }
         getPurchaseReference = () => purchase_reference;
         regeneratePurchaseReference = () => {
