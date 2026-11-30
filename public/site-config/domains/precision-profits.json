@@ -20,7 +20,8 @@
     "copy_trading",
     "calculator",
     "analysis_tools",
-    "digits_analysis"
+    "digits_analysis",
+    "quant_intel"
   ],
   "colors": {
     "primary": "#e8b84a",

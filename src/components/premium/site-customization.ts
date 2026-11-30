@@ -38,6 +38,7 @@ export const NAVIGATION_CATALOG: Array<{ id: PremiumSection; label: string; requ
     { id: 'calculator', label: 'Calculator' },
     { id: 'ai_bots', label: 'AI Bots' },
     { id: 'digits_analysis', label: 'Digits Analysis' },
+    { id: 'quant_intel', label: 'Sixfold Intelligence' },
 ];
 
 export const DEFAULT_NAVIGATION: PremiumSection[] = [
@@ -54,6 +55,7 @@ export const DEFAULT_NAVIGATION: PremiumSection[] = [
     'calculator',
     'analysis_tools',
     'digits_analysis',
+    'quant_intel',
 ];
 
 // Tabs that share one top-bar button. Members keep their own section ids (hashes, Run Panel hand-offs and bridges are unchanged);
