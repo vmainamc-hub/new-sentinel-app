@@ -15,6 +15,33 @@ import {
   nextTrade, normalizeVh, tradeWins, vhAfterReal, vhAfterVirtual,
 } from './oracle/trade-plan';
 
+import { SPLIT_DEFAULTS, freshSplit, normalizeSplit, splitAfterTrade, splitStake } from './oracle/split-martingale';
+
+// One place that moves the stake after a real trade closes: the split martingale (default) or the classic multiplier.
+const applyMartingale = (r, profit, log) => {
+  if (!r.useMartingale.current) return;
+  const stake = Number(r.currentStake.current) || Number(r.baseStake.current) || 0;
+  if (r.mode.current === 'classic') {
+    if (profit <= 0) {
+      r.currentStake.current = parseFloat((stake * parseFloat(r.multiplier.current || '1')).toFixed(2));
+      log?.(`🔁 Martingale applied (x${r.multiplier.current}). Next stake: ${r.currentStake.current}`);
+    } else {
+      r.currentStake.current = parseFloat(r.baseStake.current);
+      log?.(`✅ Win detected. Resetting stake to base: ${r.baseStake.current}`);
+    }
+    return;
+  }
+  const cfg = normalizeSplit({baseStake:r.baseStake.current,slices:r.slices.current,maxStakeMultiple:r.maxMult.current,maxRecoveryLosses:r.maxLosses.current});
+  if (profit > 0 && stake > 0 && r.split.current.deficit > 0 && !(r.payoutRatio.current > 0)) r.payoutRatio.current = profit / stake;
+  const step = splitAfterTrade(r.split.current, cfg, stake, profit);
+  r.split.current = step.state;
+  r.currentStake.current = splitStake(step.state, cfg, r.payoutRatio.current);
+  if (step.event === 'recovering') log?.(`🧩 Split martingale: ${step.state.deficit.toFixed(2)} still to recover, ${step.state.slicesLeft} slice(s) left. Next stake: ${r.currentStake.current}`);
+  else if (step.event === 'recovered') log?.(`✅ Split martingale: loss recovered. Stake back to base: ${r.currentStake.current}`);
+  else if (step.event === 'gave-up') log?.(`🛡️ Split martingale: recovery limit reached. Loss accepted, stake back to base: ${r.currentStake.current}`);
+  else if (profit > 0) log?.(`✅ Win detected. Stake at base: ${r.currentStake.current}`);
+};
+
 import { FaPlay, FaStop } from "react-icons/fa";
 
 const TRADE_TYPE_TABS = [
@@ -117,6 +144,10 @@ const Oracle = () => {
   const [stopLoss, setStopLoss] = useState("100");
   const [useMartingale, setUseMartingale] = useState(true);
   const [martingaleMultiplier, setMartingaleMultiplier] = useState("2.1");
+  const [martingaleMode, setMartingaleMode] = useState("split");
+  const [splitSlices, setSplitSlices] = useState(String(SPLIT_DEFAULTS.slices));
+  const [splitMaxMult, setSplitMaxMult] = useState(String(SPLIT_DEFAULTS.maxStakeMultiple));
+  const [splitMaxLosses, setSplitMaxLosses] = useState(String(SPLIT_DEFAULTS.maxRecoveryLosses));
   const [predictionDigit, setPredictionDigit] = useState("7");
 
   // Recovery contract after a loss (Over/Under) and Sentinel's Virtual Hook (Even/Odd, Over/Under)
@@ -192,6 +223,13 @@ const Oracle = () => {
   const targetProfitRef = useRef(targetProfit);
   const stopLossRef = useRef(stopLoss);
   const martingaleMultiplierRef = useRef(martingaleMultiplier);
+  const martingaleModeRef = useRef(martingaleMode);
+  const splitSlicesRef = useRef(splitSlices);
+  const splitMaxMultRef = useRef(splitMaxMult);
+  const splitMaxLossesRef = useRef(splitMaxLosses);
+  const splitStateRef = useRef(freshSplit(normalizeSplit({})));
+  const payoutRatioRef = useRef(0);
+  const martingaleRefs = useRef({useMartingale:useMartingaleRef,mode:martingaleModeRef,multiplier:martingaleMultiplierRef,slices:splitSlicesRef,maxMult:splitMaxMultRef,maxLosses:splitMaxLossesRef,split:splitStateRef,payoutRatio:payoutRatioRef,baseStake:baseStakeRef,currentStake:currentStakeRef}).current;
   const lastTradeWasLossRef = useRef(false);
   const recoveryRef = useRef({ enabled: false, type: "OVER", barrier: 3 });
   const vhOnRef = useRef(false);
@@ -216,6 +254,10 @@ const Oracle = () => {
   useEffect(() => { targetProfitRef.current = targetProfit; }, [targetProfit]);
   useEffect(() => { stopLossRef.current = stopLoss; }, [stopLoss]);
   useEffect(() => { martingaleMultiplierRef.current = martingaleMultiplier; }, [martingaleMultiplier]);
+  useEffect(() => { martingaleModeRef.current = martingaleMode; }, [martingaleMode]);
+  useEffect(() => { splitSlicesRef.current = splitSlices; }, [splitSlices]);
+  useEffect(() => { splitMaxMultRef.current = splitMaxMult; }, [splitMaxMult]);
+  useEffect(() => { splitMaxLossesRef.current = splitMaxLosses; }, [splitMaxLosses]);
   useEffect(() => {
     recoveryRef.current = { enabled: useRecovery, type: recoveryType, barrier: clampBarrier(recoveryType, recoveryBarrier) };
   }, [useRecovery, recoveryType, recoveryBarrier]);
@@ -331,6 +373,8 @@ const Oracle = () => {
     lastTradeWasLossRef.current = false;
     baseStakeRef.current = parseFloat(initialStake) || 0;
     currentStakeRef.current = parseFloat(initialStake) || 0;
+    splitStateRef.current = freshSplit(normalizeSplit({ slices: splitSlicesRef.current }));
+    payoutRatioRef.current = 0;
 
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       logMessage("♻️ Reusing existing WebSocket connection...");
@@ -357,7 +401,8 @@ const Oracle = () => {
 
       if (data.msg_type === "proposal" && data.proposal?.id) {
         if (!isRunningRef.current) return;
-        const { id, display_name, ask_price } = data.proposal;
+        const { id, display_name, ask_price, payout } = data.proposal;
+        if (Number(payout) > 0 && Number(ask_price) > 0) payoutRatioRef.current = Number(payout) / Number(ask_price) - 1;
         logMessage(`📊 Proposal: ${display_name} | Buy for $${ask_price}`);
         wsRef.current.send(JSON.stringify({ buy: id, price: ask_price }));
       }
@@ -427,18 +472,8 @@ const Oracle = () => {
             )
           );
 
-          // Martingale
-          if (useMartingaleRef.current) {
-            if (profit <= 0) {
-              currentStakeRef.current = parseFloat(
-                (currentStakeRef.current * parseFloat(martingaleMultiplierRef.current)).toFixed(2)
-              );
-              logMessage(`🔁 Martingale applied (x${martingaleMultiplierRef.current}). Next stake: $${currentStakeRef.current}`);
-            } else {
-              currentStakeRef.current = baseStakeRef.current;
-              logMessage(`✅ Win detected. Resetting stake to base: $${baseStakeRef.current}`);
-            }
-          }
+          // Martingale (split by default)
+          applyMartingale(martingaleRefs, profit, logMessage);
 
           lastTradeWasLossRef.current = profit <= 0;
 
@@ -790,12 +825,7 @@ const Oracle = () => {
 
   const handleTradeSequence = useCallback((profit) => {
     entryRunnerRef.current?.record(profit > 0); // the result goes back to the entry digit's lab
-    if (useMartingaleRef.current) {
-      currentStakeRef.current =
-        profit <= 0
-          ? parseFloat((Number(currentStakeRef.current) * parseFloat(martingaleMultiplierRef.current || "1")).toFixed(2))
-          : parseFloat(baseStakeRef.current);
-    }
+    applyMartingale(martingaleRefs, profit, logMessage);
 
     lastTradeWasLossRef.current = profit <= 0;
 
@@ -858,6 +888,8 @@ const Oracle = () => {
 
       const proposalId = data.proposal?.id;
       const askPrice = data.proposal?.ask_price;
+      const proposalPayout = Number(data.proposal?.payout);
+      if (proposalPayout > 0 && Number(askPrice) > 0) payoutRatioRef.current = proposalPayout / Number(askPrice) - 1;
 
       if (!proposalId || askPrice === undefined) {
         logMessage("Proposal received without an id or ask price");
@@ -1280,6 +1312,8 @@ const Oracle = () => {
     setPaperStats({ trades: 0, wins: 0, active: opensOnPaper });
     baseStakeRef.current = parseFloat(initialStake) || 0;
     currentStakeRef.current = parseFloat(initialStake) || 0;
+    splitStateRef.current = freshSplit(normalizeSplit({ slices: splitSlicesRef.current }));
+    payoutRatioRef.current = 0;
     setProposalError("");
 
     if (summary_card?.clear) summary_card.clear();
@@ -2084,16 +2118,26 @@ const syncSignalToBot = (signal) => {
             </label>
             <label className={`or-multiplier ${useMartingale ? '' : 'or-multiplier--disabled'}`}>
               Martingale
-              <input
-                type="number"
-                step="0.1"
-                min="1"
-                value={martingaleMultiplier}
-                onChange={(e) => setMartingaleMultiplier(e.target.value)}
-                disabled={!useMartingale}
-              />
+              <select value={martingaleMode} onChange={(e) => setMartingaleMode(e.target.value)} disabled={!useMartingale}>
+                <option value="split">Split (gentle)</option>
+                <option value="classic">Classic (x multiplier)</option>
+              </select>
             </label>
+            {martingaleMode === 'classic' && (
+              <label className={`or-multiplier ${useMartingale ? '' : 'or-multiplier--disabled'}`}>
+                Multiplier
+                <input type="number" step="0.1" min="1" value={martingaleMultiplier} onChange={(e) => setMartingaleMultiplier(e.target.value)} disabled={!useMartingale} />
+              </label>
+            )}
           </div>
+          {useMartingale && martingaleMode === 'split' && (
+            <div className="or-martingale or-split">
+              <label className="or-multiplier">Slices<input type="number" min="1" max="10" step="1" value={splitSlices} onChange={(e) => setSplitSlices(e.target.value)} /></label>
+              <label className="or-multiplier">Max stake (x base)<input type="number" min="1" step="0.5" value={splitMaxMult} onChange={(e) => setSplitMaxMult(e.target.value)} /></label>
+              <label className="or-multiplier">Give up after (losses)<input type="number" min="1" step="1" value={splitMaxLosses} onChange={(e) => setSplitMaxLosses(e.target.value)} /></label>
+              <span className="or-block-hint">Each win recovers one slice of the loss, so the stake climbs slowly. The stake never goes above Max stake, and after that many losses in a row the loss is accepted and the stake returns to base.</span>
+            </div>
+          )}
 
           {tradeType === 'OVER/UNDER' && (
             <div className="or-block">
