@@ -592,3 +592,89 @@ describe('extra checks added to the executor (edge gates hooks)', () => {
         expect(h.ex.getSnapshot().log.some(l => /edge gates: test/.test(l.text))).toBe(true);
     });
 });
+
+describe('split recovery in the executor', () => {
+    const SPLIT = { enabled: true, multiplier: 2, maxSteps: 4, style: 'SPLIT', slices: 3, stakeCap: 4, lossCap: 8, onLimit: 'RESTART' } as const;
+    const settleAs = async (h: ReturnType<typeof harness>, i: number, stake: number, won: boolean) => {
+        h.settles[i].resolve(won ? { is_sold: 1, status: 'won', profit: Math.round(stake * 0.58 * 100) / 100, exit_spot: '5' } : { is_sold: 1, status: 'lost', profit: -stake, exit_spot: '1' });
+        await flush();
+        h.advance(500);
+    };
+    const nextBuy = async (h: ReturnType<typeof harness>, n: number) => {
+        // R_10 is on both boards: digit 1 arms Over 2 and Under 6 is armed by 7
+        h.tick(h.ex.getSnapshot().next.recovery ? 7 : 1, 'R_10');
+        await flush();
+        expect(h.buys).toHaveLength(n);
+        return Number(h.buys[n - 1].parameters.amount);
+    };
+
+    it('stays within the stake cap and the loss cap through a long losing run, then restarts at the base stake', async () => {
+        const h = harness({ recovery: SPLIT as any, stopLoss: 500 });
+        h.ex.start();
+        const stakes: number[] = [];
+        let total = 0;
+        let runLoss = 0;
+        let worst = 0;
+        for (let n = 1; n <= 24; n += 1) {
+            const stake = await nextBuy(h, n);
+            stakes.push(stake);
+            await settleAs(h, n - 1, stake, false);
+            total += stake;
+            runLoss = h.ex.getSnapshot().split?.deficit ?? 0;
+            worst = Math.max(worst, runLoss);
+        }
+        expect(Math.max(...stakes)).toBeLessThanOrEqual(4);
+        expect(worst).toBeLessThanOrEqual(8);
+        const snap = h.ex.getSnapshot();
+        expect(snap.split?.closedRuns).toBeGreaterThan(0);
+        expect(snap.split?.writtenOff).toBeGreaterThan(0);
+        expect(h.ex.isRunning()).toBe(true); // RESTART keeps trading
+        expect(stakes.filter(s => s === 1).length).toBeGreaterThan(2); // base stake again after each closed run
+        expect(total).toBeGreaterThan(0);
+    });
+
+    it('stays in recovery after a partial win and only returns to the base contract when the loss is won back', async () => {
+        const h = harness({ recovery: { ...SPLIT, slices: 3 } as any, stopLoss: 500 });
+        h.ex.start();
+        let stake = await nextBuy(h, 1);
+        await settleAs(h, 0, stake, false); // -1
+        stake = await nextBuy(h, 2);
+        expect(h.buys[1].parameters).toMatchObject({ contract_type: expect.stringMatching(/DIGIT/), barrier: expect.stringMatching(/^[36]$/) });
+        await settleAs(h, 1, stake, false); // deficit 2
+        stake = await nextBuy(h, 3);
+        expect(stake).toBeGreaterThanOrEqual(1);
+        expect(stake).toBeLessThanOrEqual(4);
+        await settleAs(h, 2, stake, true); // a win pays a slice, not necessarily everything
+        const mid = h.ex.getSnapshot();
+        if ((mid.split?.deficit ?? 0) > 0) expect(mid.next.recovery).toBe(true);
+        let guard = 0;
+        while ((h.ex.getSnapshot().split?.deficit ?? 0) > 0 && guard < 12) {
+            const n = h.buys.length + 1;
+            stake = await nextBuy(h, n);
+            await settleAs(h, n - 1, stake, true);
+            guard += 1;
+        }
+        const end = h.ex.getSnapshot();
+        expect(end.split?.deficit).toBe(0);
+        expect(end.next.recovery).toBe(false);
+        expect(end.next.stake).toBe(1);
+        expect(end.split?.closedRuns).toBe(0);
+    });
+
+    it('can stop the session instead of restarting when a cap is hit', async () => {
+        const h = harness({ recovery: { ...SPLIT, onLimit: 'STOP', maxSteps: 2 } as any, stopLoss: 500 });
+        h.ex.start();
+        for (let n = 1; n <= 2; n += 1) {
+            const stake = await nextBuy(h, n);
+            await settleAs(h, n - 1, stake, false);
+        }
+        expect(h.ex.isRunning()).toBe(false);
+        expect(h.ex.getSnapshot().stopMessage).toMatch(/written off/i);
+    });
+
+    it('the multiplier style is unchanged and reports no split state', () => {
+        const h = harness();
+        expect(h.ex.getSnapshot().split).toBeNull();
+        expect(h.ex.getSnapshot().config.recovery.style).toBe('MULTIPLIER');
+    });
+});

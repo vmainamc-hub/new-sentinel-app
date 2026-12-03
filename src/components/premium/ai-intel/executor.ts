@@ -19,6 +19,7 @@ import type { EntryDigit, EntryLabView } from './entry-digit';
 import type { AiMode, GuardRequest, GuardVerdict } from './guard';
 import { compileRule } from './rules';
 import { type Blocked, LEAST_BAD_COUNT, normalizeSelection, type OverlordView, type SelectionMode, selectByOverlord, summariseBlocked } from './overlord-select';
+import { freshSplit, isRecovering, SPLIT_DEFAULTS, SPLIT_LIMITS, splitAfter, splitLimits, splitStake, splitStakeAllowed, type SplitSettings, type SplitState } from './split-recovery';
 import { bestPerMarket, contractOf, type Pick, type PickDirection, type PickEntry, type PickOptions, recoveryContract, type RecoveryPick } from './picker';
 
 export type Direction = 'OVER_2' | 'UNDER_7';
@@ -60,8 +61,21 @@ export type ExecConfig = {
         enabled: boolean;
         /** Stake multiplier applied once per consecutive loss. */
         multiplier: number;
-        /** After this many consecutive losses the run stops instead of raising the stake again. */
+        /** After this many consecutive losses the run stops instead of raising the stake again (MULTIPLIER), or the run is closed (SPLIT). */
         maxSteps: number;
+        /**
+         * MULTIPLIER: the stake is multiplied after every loss (the original rule).
+         * SPLIT: only one slice of the unrecovered loss is chased at a time, under hard stake and loss ceilings (see split-recovery.ts).
+         */
+        style: 'MULTIPLIER' | 'SPLIT';
+        /** SPLIT: how many wins the unrecovered loss is spread over. */
+        slices: number;
+        /** SPLIT: largest stake, as a multiple of the base stake. */
+        stakeCap: number;
+        /** SPLIT: largest unrecovered loss, as a multiple of the base stake. The most one recovery run can lose. */
+        lossCap: number;
+        /** SPLIT: when a ceiling closes a run: write the loss off and restart at the base stake, or stop the session. */
+        onLimit: 'RESTART' | 'STOP';
     };
     /** Stop when session loss reaches this amount (0 = off). */
     stopLoss: number;
@@ -88,7 +102,7 @@ export const DEFAULT_EXEC: ExecConfig = {
     excluded: [],
     duration: 1,
     stake: 1,
-    recovery: { enabled: true, multiplier: 2, maxSteps: 4 },
+    recovery: { enabled: true, multiplier: 2, maxSteps: 4, style: 'MULTIPLIER', slices: SPLIT_DEFAULTS.slices, stakeCap: SPLIT_DEFAULTS.stakeCap, lossCap: SPLIT_DEFAULTS.lossCap, onLimit: 'RESTART' },
     stopLoss: 20,
     targetProfit: 10,
     maxTrades: 0,
@@ -139,6 +153,11 @@ export function normalizeExec(raw: Partial<ExecConfig> | null | undefined): Exec
             enabled: rec.enabled ?? d.recovery.enabled,
             multiplier: Math.max(1, Math.min(10, num(rec.multiplier, d.recovery.multiplier))),
             maxSteps: clampInt(rec.maxSteps, 1, 12, d.recovery.maxSteps),
+            style: rec.style === 'SPLIT' ? 'SPLIT' : 'MULTIPLIER', // a saved config from before this style existed keeps the multiplier
+            slices: clampInt(rec.slices, SPLIT_LIMITS.slices[0], SPLIT_LIMITS.slices[1], d.recovery.slices),
+            stakeCap: Math.max(SPLIT_LIMITS.stakeCap[0], Math.min(SPLIT_LIMITS.stakeCap[1], num(rec.stakeCap, d.recovery.stakeCap))),
+            lossCap: Math.max(SPLIT_LIMITS.lossCap[0], Math.min(SPLIT_LIMITS.lossCap[1], num(rec.lossCap, d.recovery.lossCap))),
+            onLimit: rec.onLimit === 'STOP' ? 'STOP' : 'RESTART',
         },
         stopLoss: money(Math.max(0, num(r.stopLoss, d.stopLoss))),
         targetProfit: money(Math.max(0, num(r.targetProfit, d.targetProfit))),
@@ -159,6 +178,7 @@ export function normalizeExec(raw: Partial<ExecConfig> | null | undefined): Exec
 }
 
 /** The stake for the next trade after `consecutiveLosses` real losses, and whether it is a recovery trade. */
+export const splitSettings = (cfg: ExecConfig): SplitSettings => ({ stake: cfg.stake, slices: cfg.recovery.slices, stakeCap: cfg.recovery.stakeCap, lossCap: cfg.recovery.lossCap, maxSteps: cfg.recovery.maxSteps });
 export function nextStake(cfg: ExecConfig, consecutiveLosses: number): { stake: number; recovery: boolean; step: number } {
     const recovering = cfg.recovery.enabled && consecutiveLosses > 0;
     return { stake: recovering ? money(cfg.stake * cfg.recovery.multiplier ** consecutiveLosses) : cfg.stake, recovery: recovering, step: recovering ? consecutiveLosses : 0 };
@@ -248,6 +268,8 @@ export type ExecSnapshot = {
         /** What Overlord would have traded next: the first contract of the board it produced. */
         suggestion: { market: string; label: string; tier: string; score: number; leastBad: boolean; note: string } | null;
     };
+    /** Split recovery: the unrecovered loss, the ceilings and what has been written off. Null unless Recovery is on in SPLIT style. */
+    split: { deficit: number; slicesLeft: number; slices: number; largestStake: number; worstRun: number; writtenOff: number; closedRuns: number; limited: string | null } | null;
     /** Why nothing is tradable right now, or null. */
     note: string | null;
     /** The AI guard this run: signals it blocked and the last reason given. */
@@ -383,6 +405,10 @@ export class AiIntelExecutor {
     /** Real contracts awaiting their result: what was bought, for the settle notice. */
     private bought = new Map<string, { market: string; contract: Contract; recovery: boolean; entryDigit?: number }>();
     private reconciling = false;
+    private split: SplitState = freshSplit(SPLIT_DEFAULTS.slices);
+    /** Profit per unit staked seen on real wins, by contract: the real payout once Deriv has shown it, else an estimate. */
+    private ratioSeen = new Map<string, number>();
+    private splitLimited: string | null = null;
     private disposeWatch: (() => void) | null = null;
     private watch: ((on: (runPanelRunning: boolean, active: string | null) => void) => () => void) | null = null;
 
@@ -444,7 +470,7 @@ export class AiIntelExecutor {
         const recovery = bestPerMarket(rankedRecovery).slice(0, BOARD_TOP);
         const prevTop = this.board.primary[0]?.key;
         this.board = { primary, recovery };
-        const recovering = this.cfg.recovery.enabled && this.losses > 0;
+        const recovering = this.recoveringNow();
         const active = recovering ? recovery : primary;
         // DIGIT mode: the digit being waited for on each market shown, read from the Entry Digit Lab (the same read the trade itself uses).
         this.boardDigits = {};
@@ -494,7 +520,7 @@ export class AiIntelExecutor {
             this.boardSel = { mode, blocked: [], rows: {}, leastBad: false, suggestion: null };
             return { primary: [], recovery: [] };
         }
-        const recovering = this.cfg.recovery.enabled && this.losses > 0;
+        const recovering = this.recoveringNow();
         try {
             this.io.overlordRefresh?.(now, bestPerMarket(recovering ? recovery : primary).slice(0, 8).map(r => r.market));
         } catch {
@@ -560,8 +586,8 @@ export class AiIntelExecutor {
     }
 
     private build(): ExecSnapshot {
-        const recovering = this.cfg.recovery.enabled && this.losses > 0;
-        const n = nextStake(this.cfg, this.losses);
+        const recovering = this.recoveringNow();
+        const n = this.stakeNow(recoveryContract('UNDER_6'));
         const dirs = this.cfg.directions === 'OVER_2' ? 'Over 2' : this.cfg.directions === 'UNDER_7' ? 'Under 7' : 'Over 2 / Under 7';
         return {
             running: this.running,
@@ -581,6 +607,7 @@ export class AiIntelExecutor {
             entryDigits: this.boardDigits,
             entryLab: this.labView,
             selection: this.boardSel,
+            split: this.splitView(),
             note: this.note,
             aiGuard: { mode: this.cfg.ai, blocked: this.aiBlocked, allowed: this.aiAllowed, note: this.aiNote },
         };
@@ -626,6 +653,8 @@ export class AiIntelExecutor {
         this.lastError = null;
         this.stopMessage = null;
         this.losses = 0;
+        this.split = freshSplit(this.cfg.recovery.slices);
+        this.splitLimited = null;
         this.rejections = 0;
         this.cooldownUntil = 0;
         this.proposal = null;
@@ -731,7 +760,7 @@ export class AiIntelExecutor {
 
     /** What would be bought on this tick of this market, or null. Main contracts normally, Over 3 / Under 6 while recovering. */
     private plan(symbol: string, digit: number, now: number): { plan: Plan; src: Pick | RecoveryPick } | null {
-        const n = nextStake(this.cfg, this.losses);
+        let n = this.stakeNow();
         // DIGIT mode (Sentinel AI's way): the market's calculated entry digit is the trigger and replaces the entry kind's own trigger.
         // STANDARD mode below is Apex Intel exactly as it was.
         const byDigit = this.cfg.entryMode === 'DIGIT';
@@ -742,6 +771,7 @@ export class AiIntelExecutor {
             if (!rp) return null;
             src = rp;
             contract = recoveryContract(rp.direction);
+            n = this.stakeNow(contract);
             if (!byDigit && !armsOn(rp, contract, digit)) return null;
         } else {
             const p = this.board.primary.find(x => x.market === symbol);
@@ -914,6 +944,10 @@ export class AiIntelExecutor {
     }
 
     private stakeCheck(stake: number): string | null {
+        if (this.splitOn()) {
+            const over = splitStakeAllowed(this.split, splitSettings(this.cfg), stake);
+            if (over) return `Stopped: ${over}.`;
+        }
         if (this.cfg.recovery.enabled && this.losses > this.cfg.recovery.maxSteps) return `Stopped: ${this.losses} losses in a row, past your ${this.cfg.recovery.maxSteps} recovery steps.`;
         if (this.cfg.stopLoss > 0 && this.session.pnl - stake < -this.cfg.stopLoss) return `Stopped: another stake of ${stake.toFixed(2)} could take the session loss past your stop loss of ${this.cfg.stopLoss.toFixed(2)}.`;
         return null;
@@ -1219,6 +1253,65 @@ export class AiIntelExecutor {
         return done;
     }
 
+    private splitOn(): boolean {
+        return this.cfg.recovery.enabled && this.cfg.recovery.style === 'SPLIT';
+    }
+
+    /** In SPLIT style recovery lasts while there is an unrecovered loss; in MULTIPLIER style while the last trades were losses. */
+    private recoveringNow(): boolean {
+        if (!this.cfg.recovery.enabled) return false;
+        return this.splitOn() ? isRecovering(this.split) : this.losses > 0;
+    }
+
+    /** The next stake. In SPLIT style `contract` (the recovery contract) sets the payout ratio the slice is sized with. */
+    private stakeNow(contract?: Contract): { stake: number; recovery: boolean; step: number } {
+        if (!this.splitOn()) return nextStake(this.cfg, this.losses);
+        const set = splitSettings(this.cfg);
+        const r = splitStake(this.split, set, contract ? this.payoutRatio(contract) : 0);
+        this.splitLimited = r.limited;
+        return { stake: r.stake, recovery: isRecovering(this.split), step: this.losses };
+    }
+
+    /** Profit per unit staked if the contract wins: the last real win's figure, else the fair-odds estimate less the platform margin. */
+    private payoutRatio(c: Contract): number {
+        const seen = this.ratioSeen.get(`${c.side}${c.param}`);
+        return seen ?? profitMultiple(winProbability(c), PAPER_MARGIN);
+    }
+
+    private splitView(): ExecSnapshot['split'] {
+        if (!this.splitOn()) return null;
+        const lim = splitLimits(splitSettings(this.cfg));
+        return {
+            deficit: this.split.deficit,
+            slicesLeft: this.split.slicesLeft,
+            slices: this.cfg.recovery.slices,
+            largestStake: lim.largestStake,
+            worstRun: lim.worstRun,
+            writtenOff: this.split.writtenOff,
+            closedRuns: this.split.closedRuns,
+            limited: this.splitLimited,
+        };
+    }
+
+    /** Update the split state with a settled real trade. Returns the stop message when a ceiling closed the run and the person chose to stop. */
+    private settleSplit(trade: ExecTrade, entry: { contract: Contract } | undefined, profit: number): string | null {
+        if (!this.splitOn()) return null;
+        if (profit > 0 && trade.stake > 0 && entry) {
+            const ratio = profit / trade.stake;
+            if (ratio >= 0.05 && ratio <= 10) this.ratioSeen.set(`${entry.contract.side}${entry.contract.param}`, ratio);
+        }
+        const r = splitAfter(this.split, splitSettings(this.cfg), { stake: trade.stake, profit, consecutiveLosses: this.losses });
+        this.split = r.state;
+        if (r.event === 'recovered') this.addLog('info', 'Recovery complete: the earlier loss is won back. Back to the base stake.');
+        if (r.event === 'closed') {
+            this.losses = 0;
+            const text = `Recovery run closed at its ceiling: ${r.abandoned.toFixed(2)} written off (${this.split.writtenOff.toFixed(2)} this session).`;
+            this.addLog('warn', this.cfg.recovery.onLimit === 'STOP' ? `${text} Stopping.` : `${text} Back to the base stake.`);
+            return text;
+        }
+        return null;
+    }
+
     private finish(trade: ExecTrade, profit: number | null, exitDigit: number | null) {
         const entry = this.bought.get(trade.id);
         this.bought.delete(trade.id);
@@ -1233,6 +1326,7 @@ export class AiIntelExecutor {
         this.cooldownUntil = this.io.now() + COOLDOWN_MS;
         if (this.running) this.phase = 'waiting';
         this.session.trades += 1;
+        let closedSplit: string | null = null;
         if (profit === null) {
             trade.status = 'unconfirmed';
         } else {
@@ -1249,6 +1343,7 @@ export class AiIntelExecutor {
                 this.session.losses += 1;
                 this.losses += 1;
             }
+            closedSplit = this.settleSplit(trade, entry, profit);
             if (this.cfg.virtualHook.enabled) {
                 const step = vhAfterReal(this.vh, won, this.vhConfig());
                 this.vh = step.state;
@@ -1258,6 +1353,7 @@ export class AiIntelExecutor {
         }
         this.persistTrades();
         this.emit();
+        if (this.running && closedSplit && this.cfg.recovery.onLimit === 'STOP') this.stop(closedSplit);
         if (this.running) this.limitReached();
         if (this.running) this.refreshBoard(this.io.now(), true);
     }

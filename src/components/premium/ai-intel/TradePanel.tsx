@@ -180,10 +180,45 @@ export function TradePanel() {
 
                     <Switch on={c.recovery.enabled} onChange={v => !locked && setRec({ enabled: v })} title='Recovery' sub='After a loss: Over 3 or Under 6, whichever is more viable' />
                     {c.recovery.enabled && (
+                        <Seg<'MULTIPLIER' | 'SPLIT'>
+                            label='Recovery style'
+                            value={c.recovery.style}
+                            options={[
+                                ['MULTIPLIER', 'Multiplier'],
+                                ['SPLIT', 'Split (capped)'],
+                            ]}
+                            onChange={v => !locked && setRec({ style: v })}
+                        />
+                    )}
+                    {c.recovery.enabled && c.recovery.style === 'MULTIPLIER' && (
                         <div className='sf-grid2 sn-nums'>
                             <Num label='Stake × per loss' value={c.recovery.multiplier} onCommit={n => !locked && setRec({ multiplier: n })} />
                             <Num label='Max steps' value={c.recovery.maxSteps} onCommit={n => !locked && setRec({ maxSteps: n })} hint='then stop' />
                         </div>
+                    )}
+                    {c.recovery.enabled && c.recovery.style === 'SPLIT' && (
+                        <>
+                            <div className='sf-grid2 sn-nums'>
+                                <Num label='Slices' value={c.recovery.slices} onCommit={n => !locked && setRec({ slices: n })} hint='wins to spread a loss over' />
+                                <Num label='Max losses in a row' value={c.recovery.maxSteps} onCommit={n => !locked && setRec({ maxSteps: n })} hint='then close the run' />
+                                <Num label='Stake cap (× stake)' value={c.recovery.stakeCap} onCommit={n => !locked && setRec({ stakeCap: n })} hint='largest single stake' />
+                                <Num label='Loss cap (× stake)' value={c.recovery.lossCap} onCommit={n => !locked && setRec({ lossCap: n })} hint='most one run can lose' />
+                            </div>
+                            <Seg<'RESTART' | 'STOP'>
+                                label='When a cap is hit'
+                                value={c.recovery.onLimit}
+                                options={[
+                                    ['RESTART', 'Write off, restart'],
+                                    ['STOP', 'Stop session'],
+                                ]}
+                                onChange={v => !locked && setRec({ onLimit: v })}
+                            />
+                            <div className='sn-reason'>
+                                After a loss, only one slice of the unrecovered loss is chased at a time, so the stake grows slowly. Hard ceilings: no stake above {(c.stake * c.recovery.stakeCap).toFixed(2)}, and one recovery run can lose at most {(c.stake * c.recovery.lossCap).toFixed(2)} before it is written off. It does not change the odds: digits are random and every contract has a payout margin.
+                                {s.split && s.split.deficit > 0 ? ` Unrecovered now: ${s.split.deficit.toFixed(2)} (${s.split.slicesLeft} of ${s.split.slices} slices left).` : ''}
+                                {s.split && s.split.closedRuns > 0 ? ` Written off this session: ${s.split.writtenOff.toFixed(2)} in ${s.split.closedRuns} run${s.split.closedRuns > 1 ? 's' : ''}.` : ''}
+                            </div>
+                        </>
                     )}
 
                     <Switch on={c.virtualHook.enabled} onChange={v => !locked && setVh({ enabled: v })} title='Virtual hook' sub='Paper trades after losses, real again after paper wins' />
