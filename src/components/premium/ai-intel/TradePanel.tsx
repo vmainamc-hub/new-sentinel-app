@@ -10,6 +10,7 @@ import { Num, Seg, Stat, Switch } from '@/components/premium/sixfold/SixfoldPage
 import { useFeedOf } from '@/components/premium/sixfold/use-feed';
 import { type EntryMode, type ExecConfig, type ExecEntry, MIN_STAKE } from './executor';
 import type { SelectionMode } from './overlord-select';
+import { type TrendMode, trendLine } from './trend';
 import { aiIntelExecutor } from './executor-instance';
 import { apexFeed, apexSymbols } from './feed-source';
 import { AutopilotPanel } from './AutopilotPanel';
@@ -51,6 +52,7 @@ export function TradePanel() {
     const recovering = c.recovery.enabled && s.consecutiveLosses > 0;
     const byDigit = c.entryMode === 'DIGIT';
     const byOverlord = c.selection !== 'STANDARD';
+    const byTrend = c.trend !== 'OFF';
     type Row = { key: string; market: string; label: string; regime: string; rate: number | null; trades: number };
     const board: Row[] = recovering ? s.board.recovery : s.board.primary;
 
@@ -178,6 +180,26 @@ export function TradePanel() {
                               : "Apex Intel's own picker chooses the market and contract, as it always did."}
                     </div>
 
+                    <div className='sn-label'>Rising win % preference</div>
+                    <Seg<TrendMode>
+                        label='Rising win %'
+                        value={c.trend}
+                        onChange={v => !locked && set({ trend: v })}
+                        options={[
+                            ['OFF', 'Off'],
+                            ['PREFER', 'Prefer rising'],
+                            ['REQUIRE', 'Only rising'],
+                        ]}
+                    />
+                    <div className='sn-reason'>
+                        {c.trend === 'PREFER'
+                            ? "Markets whose win percentage is climbing go first, for Over 2 and Under 7 and for the recovery contracts Over 3 and Under 6. A market that is not climbing can still be traded when no climbing one is available."
+                            : c.trend === 'REQUIRE'
+                              ? "Only markets whose win percentage is climbing are traded, for Over 2, Under 7 and the recovery contracts Over 3 and Under 6. When none is climbing Apex Intel waits. A market with under 400 ticks cannot be read, so it is not traded."
+                              : 'Off: the market is chosen exactly as before.'}
+                        {byTrend && " 'Climbing' means the share of ticks that win the contract rose across four blocks of 100 ticks by more than chance noise, and the newest block is not below the earlier ones. It describes the last 400 ticks; it does not predict the next digit, and on random digits about one market in six looks like this by luck."}
+                    </div>
+
                     <Switch on={c.recovery.enabled} onChange={v => !locked && setRec({ enabled: v })} title='Recovery' sub='After a loss: Over 3 or Under 6, whichever is more viable' />
                     {c.recovery.enabled && (
                         <Seg<'MULTIPLIER' | 'SPLIT'>
@@ -287,6 +309,7 @@ export function TradePanel() {
                             {board.map(p => {
                                 const d = byDigit ? s.entryDigits[p.market] : null;
                                 const o = byOverlord ? s.selection.rows[p.market] : null;
+                                const t = byTrend ? s.trend.rows[p.market] : null;
                                 return (
                                     <li key={p.key}>
                                         <b>{shortName(p.market)}</b>
@@ -294,6 +317,7 @@ export function TradePanel() {
                                             {p.label}
                                             {byDigit && (d ? (d.tradable ? ` · on ${d.digit} (${d.strength})` : ' · no digit holds up') : ' · digit pending')}
                                             {o && ` · Overlord ${o.tier.toLowerCase()} ${o.score}`}
+                                            {byTrend && (t ? ` · win % ${trendLine(t)} ${t.rising ? '↑ rising' : 'not rising'}` : ' · win % trend needs 400 ticks')}
                                         </span>
                                         <span>{p.regime.toLowerCase().replace('_', ' ')}</span>
                                         <em>
@@ -311,6 +335,16 @@ export function TradePanel() {
                                 ? ` (the least-bad: no market clears every Overlord check right now${s.selection.suggestion.note ? `. ${s.selection.suggestion.note}` : ''}). The AI guard, edge gates and digit 1 / 8 rule still check the trade.`
                                 : ' (clear of every Overlord check)'}
                         </div>
+                    )}
+                    {c.trend === 'REQUIRE' && s.trend.held.length > 0 && (
+                        <details className='sn-reason'>
+                            <summary>Held back by the rising win % rule: {s.trend.held.length}</summary>
+                            <ul>
+                                {s.trend.held.slice(0, 12).map(h => (
+                                    <li key={h.key}>{h.text}</li>
+                                ))}
+                            </ul>
+                        </details>
                     )}
                     {byOverlord && s.selection.blocked.length > 0 && (
                         <details className='sn-reason'>

@@ -21,6 +21,7 @@ import { compileRule } from './rules';
 import { type Blocked, LEAST_BAD_COUNT, normalizeSelection, type OverlordView, type SelectionMode, selectByOverlord, summariseBlocked } from './overlord-select';
 import { freshSplit, isRecovering, SPLIT_DEFAULTS, SPLIT_LIMITS, splitAfter, splitLimits, splitStake, splitStakeAllowed, type SplitSettings, type SplitState } from './split-recovery';
 import { bestPerMarket, contractOf, type Pick, type PickDirection, type PickEntry, type PickOptions, recoveryContract, type RecoveryPick } from './picker';
+import { applyTrend, normalizeTrend, readTrend, summariseTrend, type TrendHeld, type TrendMode, type TrendRead } from './trend';
 
 export type Direction = 'OVER_2' | 'UNDER_7';
 /** AUTO: the best of fixed-digit, any-tick and your ACTIVE strategies. */
@@ -52,6 +53,12 @@ export type ExecConfig = {
      * Every later check (AI guard, edge gates, digit 1 / 8 rule, limits) runs on the chosen contract in all three.
      */
     selection: SelectionMode;
+    /**
+     * Rising win-percentage preference (trend.ts), applied last to the board of main contracts (Over 2 / Under 7) and of recovery
+     * contracts (Over 3 / Under 6).
+     * OFF: nothing changes. PREFER: markets whose win share is climbing go first. REQUIRE: only those markets are traded.
+     */
+    trend: TrendMode;
     /** Markets left out. Every other fresh market is scanned on every tick. */
     excluded: string[];
     /** Contract length in ticks (1-10). */
@@ -99,6 +106,7 @@ export const DEFAULT_EXEC: ExecConfig = {
     entry: 'AUTO',
     entryMode: 'STANDARD',
     selection: 'STANDARD',
+    trend: 'OFF',
     excluded: [],
     duration: 1,
     stake: 1,
@@ -146,6 +154,7 @@ export function normalizeExec(raw: Partial<ExecConfig> | null | undefined): Exec
         entry: r.entry === 'SETUP' || r.entry === 'ANY' ? r.entry : 'AUTO',
         entryMode: r.entryMode === 'DIGIT' ? 'DIGIT' : 'STANDARD', // a saved config from before this mode existed stays STANDARD
         selection: normalizeSelection(r.selection), // a saved config from before this mode existed stays STANDARD
+        trend: normalizeTrend(r.trend), // a saved config from before this preference existed stays OFF
         excluded: Array.isArray(r.excluded) ? [...new Set(r.excluded.filter(x => typeof x === 'string' && x))] : [],
         duration: clampInt(r.duration, 1, 10, d.duration),
         stake: money(Math.max(0, num(r.stake, d.stake))),
@@ -270,6 +279,8 @@ export type ExecSnapshot = {
     };
     /** Split recovery: the unrecovered loss, the ceilings and what has been written off. Null unless Recovery is on in SPLIT style. */
     split: { deficit: number; slicesLeft: number; slices: number; largestStake: number; worstRun: number; writtenOff: number; closedRuns: number; limited: string | null } | null;
+    /** Rising win-percentage preference: what it did to the board (nothing when OFF). `rows` is the trend of each market shown (null: not readable). */
+    trend: { mode: TrendMode; rows: Record<string, TrendRead | null>; held: TrendHeld[] };
     /** Why nothing is tradable right now, or null. */
     note: string | null;
     /** The AI guard this run: signals it blocked and the last reason given. */
@@ -397,6 +408,8 @@ export class AiIntelExecutor {
     private boardAt = 0;
     private boardSel: ExecSnapshot['selection'] = { mode: 'STANDARD', blocked: [], rows: {}, leastBad: false, suggestion: null };
     private selLogAt = 0;
+    private boardTrend: ExecSnapshot['trend'] = { mode: 'OFF', rows: {}, held: [] };
+    private trendLogAt = 0;
     private note: string | null = null;
     private aiBlocked = 0;
     private aiAllowed = 0;
@@ -464,8 +477,10 @@ export class AiIntelExecutor {
         }
         // Which of the picker's candidates Overlord lets through, and in what order (nothing changes in STANDARD).
         const chosen = this.applySelection(pickedPrimary, pickedRecovery, now);
-        const rankedPrimary = chosen.primary;
-        const rankedRecovery = chosen.recovery;
+        // Then the rising win-percentage preference, last: it only re-orders or removes what is left (nothing changes when OFF).
+        const trended = this.applyTrendPreference(chosen.primary, chosen.recovery, now);
+        const rankedPrimary = trended.primary;
+        const rankedRecovery = trended.recovery;
         const primary = bestPerMarket(rankedPrimary).slice(0, BOARD_TOP);
         const recovery = bestPerMarket(rankedRecovery).slice(0, BOARD_TOP);
         const prevTop = this.board.primary[0]?.key;
@@ -492,9 +507,12 @@ export class AiIntelExecutor {
             }
         }
         const pickedActive = recovering ? pickedRecovery : pickedPrimary;
+        const chosenActive = recovering ? chosen.recovery : chosen.primary;
         this.note = active.length
             ? null
-            : this.cfg.selection !== 'STANDARD' && pickedActive.length > 0
+            : this.cfg.trend === 'REQUIRE' && chosenActive.length > 0
+              ? `Rising win % preference: no ${recovering ? 'recovery contract' : 'market'} has a rising win percentage yet (${summariseTrend(this.boardTrend.held) || 'waiting for its first reading'}). Waiting.`
+              : this.cfg.selection !== 'STANDARD' && pickedActive.length > 0
               ? `Overlord selection: nothing clear yet (${summariseBlocked(this.boardSel.blocked) || 'waiting for its first reading'}).`
               : this.cfg.evidenceOnly && !recovering
               ? 'No market beats chance after false-discovery control yet. Waiting (this is the normal result on random digits).'
@@ -571,6 +589,46 @@ export class AiIntelExecutor {
         return { primary: p.items, recovery: r.items };
     }
 
+    /**
+     * The rising win-percentage preference (trend.ts). It reads the live digits of each market for the contract of each candidate and
+     * only re-orders (PREFER) or removes (REQUIRE) what the earlier steps left. OFF returns the same lists and reads nothing.
+     * A trend that cannot be read counts as not rising, so REQUIRE never trades on a guess.
+     */
+    private applyTrendPreference(primary: Pick[], recovery: RecoveryPick[], now: number): { primary: Pick[]; recovery: RecoveryPick[] } {
+        const mode = this.cfg.trend;
+        if (mode === 'OFF') {
+            this.boardTrend = { mode, rows: {}, held: [] };
+            return { primary, recovery };
+        }
+        const cache = new Map<string, TrendRead | null>();
+        const readOf = (market: string, contract: Contract): TrendRead | null => {
+            const key = `${market}:${contract.side}:${contract.param}`;
+            if (!cache.has(key)) {
+                let read: TrendRead | null = null;
+                try {
+                    const digits = this.io.history?.(market);
+                    read = digits ? readTrend(digits, contract) : null;
+                } catch {
+                    read = null; // an unreadable trend is "not rising", never a guess
+                }
+                cache.set(key, read);
+            }
+            return cache.get(key) ?? null;
+        };
+        const p = applyTrend(primary, { mode, contractOf: x => contractOf(x.direction), readOf });
+        const r = applyTrend(recovery, { mode, contractOf: x => recoveryContract(x.direction), readOf });
+        const recovering = this.cfg.recovery.enabled && this.losses > 0;
+        const shown = recovering ? r : p;
+        const rows: Record<string, TrendRead | null> = {};
+        for (const x of bestPerMarket(shown.items)) rows[x.market] = readOf(x.market, recovering ? recoveryContract((x as RecoveryPick).direction) : contractOf((x as Pick).direction));
+        this.boardTrend = { mode, rows, held: shown.held };
+        if (this.running && mode === 'REQUIRE' && shown.held.length && now - this.trendLogAt >= 30_000) {
+            this.trendLogAt = now;
+            this.addLog('info', `Rising win % preference: ${bestPerMarket(shown.items).length} market(s) rising, held back: ${summariseTrend(shown.held)}.`);
+        }
+        return { primary: p.items, recovery: r.items };
+    }
+
     private paperNow(): boolean {
         return this.cfg.virtualHook.enabled && this.vh.virtual;
     }
@@ -608,6 +666,7 @@ export class AiIntelExecutor {
             entryLab: this.labView,
             selection: this.boardSel,
             split: this.splitView(),
+            trend: this.boardTrend,
             note: this.note,
             aiGuard: { mode: this.cfg.ai, blocked: this.aiBlocked, allowed: this.aiAllowed, note: this.aiNote },
         };
@@ -671,6 +730,8 @@ export class AiIntelExecutor {
         this.labView = null; // the lab itself keeps learning between runs: it is never reset by a run
         this.boardSel = { mode: this.cfg.selection, blocked: [], rows: {}, leastBad: false, suggestion: null };
         this.selLogAt = 0;
+        this.boardTrend = { mode: this.cfg.trend, rows: {}, held: [] };
+        this.trendLogAt = 0;
         try {
             this.io.overlordReset?.(); // Overlord watches every contract afresh in a new run
         } catch {
@@ -707,7 +768,7 @@ export class AiIntelExecutor {
         }
         this.addLog(
             'info',
-            `Started: scanning all markets for the best entry (${this.cfg.directions === 'BOTH' ? 'Over 2 and Under 7' : this.cfg.directions === 'OVER_2' ? 'Over 2' : 'Under 7'}${this.cfg.recovery.enabled ? ', recovery with Over 3 or Under 6' : ''}), stake ${this.cfg.stake.toFixed(2)}, ${this.cfg.mode === 'AUTO' ? 'automatic' : 'you confirm each trade'}.${this.opening ? ' Opening on paper until the first paper win.' : ''}${this.cfg.entryMode === 'DIGIT' ? ' Entry digit mode: the Entry Digit Lab re-weighs every market\'s digit on every tick, and a trade goes out only when the digit that holds up right now prints.' : ''}`
+            `Started: scanning all markets for the best entry (${this.cfg.directions === 'BOTH' ? 'Over 2 and Under 7' : this.cfg.directions === 'OVER_2' ? 'Over 2' : 'Under 7'}${this.cfg.recovery.enabled ? ', recovery with Over 3 or Under 6' : ''}), stake ${this.cfg.stake.toFixed(2)}, ${this.cfg.mode === 'AUTO' ? 'automatic' : 'you confirm each trade'}.${this.opening ? ' Opening on paper until the first paper win.' : ''}${this.cfg.entryMode === 'DIGIT' ? ' Entry digit mode: the Entry Digit Lab re-weighs every market\'s digit on every tick, and a trade goes out only when the digit that holds up right now prints.' : ''}${this.cfg.trend === 'PREFER' ? ' Rising win % preference: markets whose win percentage is climbing come first.' : this.cfg.trend === 'REQUIRE' ? ' Rising win % preference: only markets whose win percentage is climbing are traded.' : ''}`
         );
         this.emit();
         this.refreshBoard(this.io.now(), true);
