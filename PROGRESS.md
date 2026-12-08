@@ -756,6 +756,10 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - Not changeable: a buy request already sent to Deriv before Stop goes through and is settled as normal; the Stop-with-open-contract behaviour is unchanged.
 - Checked: both files parse (esbuild). NOT checked: jest (no node_modules here), a live run. Overlord has its own engine and was fixed separately (68d04ec).
 
+## Deployment moved to cleartraders.netlify.app (2026-12-08)
+- `brand.config.json`: only one site entry (`apex-sentinel`, id kept because scripts and `bots.json` use it) with hosts `cleartraders.netlify.app` + `localhost`, callback `https://cleartraders.netlify.app/callback`, same Deriv app ID `34BIr72thLXMJHaL9PQxN`. All other domains (appexsenti, precisionapex, repair-additions preview, zenithtraders, forwardtraders, ultimateprofits, precisionprofits) removed; sign-in now fails closed on them. Top-level `brand_domain`/hostname values point at cleartraders.
+- The app ID is unchanged, so `src/lib/deriv-ws.ts` is untouched. The callback URL must be registered on that app at developers.deriv.com. NOT checked: a live sign-in, Jest.
+
 ## Free Bot 93: Under needs the rising checks, plus digit 0 / digit 9 rules (2026-12-08)
 - Report: the first version (priority only) traded like before. Cause: the bot only qualifies a market whose entry fires on the newest tick, so usually just one market qualifies and there was nothing to rank.
 - Change: the checks are now a requirement for Under trades (Under 7 and Under 6 recovery). `Score market` gives 0-5 points: digits 0-5 share higher in the last `RiseWindow` (300) ticks than the 300 before; red bar (least frequent digit over `RedWindow` 1000) is 0-5; most increasing digit (gain >= 1 vs previous 300) is 0-5; digit 0 under `Max0Pct` (10%) of 1000; digit 9 over `Min9Pct` (10.3%) of 1000 and its count in the last 300 lower than in the 300 before ("decreasing"). `MinRiseScore` defaults to 5 (all must hold); lower it to turn it back into a ranking (best score first, ties by rotation). Over side unchanged.
