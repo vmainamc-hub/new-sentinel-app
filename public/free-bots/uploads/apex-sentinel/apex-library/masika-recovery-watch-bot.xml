@@ -102,7 +102,7 @@
       </block>
     </statement>
     <statement name="INITIALIZATION">
-      <block type="variables_set" id="rs055"><field name="VAR" id="var_MinScorePct">MINIMUM SCORE PERCENT</field><value name="VALUE"><block type="math_number" id="rs003"><field name="NUM">50</field></block></value><next><block type="variables_set" id="blk8">
+      <block type="variables_set" id="rs055"><field name="VAR" id="var_MinScorePct">MINIMUM SCORE PERCENT</field><value name="VALUE"><block type="math_number" id="rs003"><field name="NUM">70</field></block></value><next><block type="variables_set" id="blk8">
         <field name="VAR" id="var_ContractSide">ContractSide</field>
         <comment pinned="false" h="110" w="280">SETTINGS. ContractSide: 1 = Over, 2 = Under. Barrier: the digit for Over/Under (Over needs 0-8, Under needs 1-9).</comment>
         <value name="VALUE">

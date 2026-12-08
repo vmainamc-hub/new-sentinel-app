@@ -829,3 +829,7 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - Finding: the gate is applied to every Under trade, normal and recovery (`ScorePct >= minimum`). Only the Over side (`ContractSide` 1, not the default) has no score check. Nothing showed the score of a trade, and the setting was buried among the others.
 - Change: `MinScorePct` renamed `MINIMUM SCORE PERCENT` and moved to the first line of Run once at start; start message shows it; each purchase writes market, barrier, score and minimum to the Journal. No trade rule changed.
 - Checked: Python run of the real XML blocks on random ticks at minimum 50/65/80/101: every purchase met the minimum by an independent score; `validate-free-bots.js` passes. NOT checked: Bot Builder load, demo run, Jest.
+
+## Free Bot 93: default minimum score 70 (2026-12-08)
+- Request: default `MINIMUM SCORE PERCENT` 50 -> 70 (XML and both manifest descriptions). Question why 50 behaves like 80: the best-scoring market with an entry is traded, so many trades score well above the minimum.
+- Checked: `validate-free-bots.js` passes; simulation on random ticks (700 ticks): at 50, 42% of trades scored 80+ and 41% under 70; at 70 none under 70. NOT checked: live or demo run.
