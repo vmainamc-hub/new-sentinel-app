@@ -1,5 +1,5 @@
 // Removed unused React import - React 17+ JSX transform doesn't require it
-import { useState } from 'react';
+import { isValidElement, useState } from 'react';
 import classnames from 'classnames';
 import DOMPurify from 'dompurify';
 import { MessageTypes } from '@/external/bot-skeleton';
@@ -10,6 +10,15 @@ import { TJournalItemExtra, TJournalItemProps } from '../journal.types';
 import DateItem from './date-item';
 import FormatMessage from './format-message';
 import JournalStatsModal from './journal-stats-modal';
+
+// A journal message can come back from session storage as a plain object (a React element or an Error
+// loses its type when JSON-serialised). Rendering such an object crashes React (error #31), so only
+// render strings, numbers and real React elements.
+const toRenderable = (message: unknown) => {
+    if (typeof message === 'string' || typeof message === 'number') return message;
+    if (isValidElement(message)) return message;
+    return null;
+};
 
 const getJournalItemContent = (
     message: string | ((value: () => void) => string),
@@ -31,7 +40,7 @@ const getJournalItemContent = (
             }
             const messageStr = message as string;
             if (typeof messageStr !== 'string') {
-                return <div className={classnames('journal__text', className)}>{message}</div>;
+                return <div className={classnames('journal__text', className)}>{toRenderable(message)}</div>;
             }
             const isStatCount = messageStr?.includes('stat-count');
 
@@ -56,7 +65,7 @@ const getJournalItemContent = (
             );
         }
         case MessageTypes.ERROR: {
-            return <div className='journal__text--error journal__text'>{message as string}</div>;
+            return <div className='journal__text--error journal__text'>{toRenderable(message)}</div>;
         }
         default:
             return null;
