@@ -756,6 +756,11 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - Not changeable: a buy request already sent to Deriv before Stop goes through and is settled as normal; the Stop-with-open-contract behaviour is unchanged.
 - Checked: both files parse (esbuild). NOT checked: jest (no node_modules here), a live run. Overlord has its own engine and was fixed separately (68d04ec).
 
+## Free Bot 93: Journal message when no Under trade passes (2026-12-08)
+- Report: still no trades with the 60% (3 of 5) minimum. On fair random ticks a market scores 3+ of 5 about 45% of the time, and the entry fires on roughly one market in seven per tick, so the threshold alone should not stop trading; I could not reproduce a stall without the live runtime.
+- Change: every 20 ticks, if nothing was traded on the Under side, the bot writes `Under watch: markets with entry: N | best score %: X | needed %: Y` to the Journal (variables `DiagTick`, `QualCount`, `TopPct`). It shows whether markets are firing and how they score. No change to trade rules.
+- Checked: well-formed, unique ids, no undeclared variables, interpreter run shows the message. NOT checked: live run.
+
 ## Deployment moved to cleartraders.netlify.app (2026-12-08)
 - `brand.config.json`: only one site entry (`apex-sentinel`, id kept because scripts and `bots.json` use it) with hosts `cleartraders.netlify.app` + `localhost`, callback `https://cleartraders.netlify.app/callback`, same Deriv app ID `34BIr72thLXMJHaL9PQxN`. All other domains (appexsenti, precisionapex, repair-additions preview, zenithtraders, forwardtraders, ultimateprofits, precisionprofits) removed; sign-in now fails closed on them. Top-level `brand_domain`/hostname values point at cleartraders.
 - The app ID is unchanged, so `src/lib/deriv-ws.ts` is untouched. The callback URL must be registered on that app at developers.deriv.com. NOT checked: a live sign-in, Jest.
