@@ -823,3 +823,9 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - NOT checked: the panel in a browser, `npm run build`, a Deriv demo run. Three tsc errors in executor.ts already exist without these changes.
 - Honest limit: this bounds the loss, it does not change the odds. Digits are random and each contract has a payout margin, so expected result stays negative.
 - Next: decide push to main (live via Netlify) or keep the branch; try it on a demo account first.
+
+## Free Bot 93: minimum score easy to change and visible per trade (2026-12-08)
+- Report: doubt that the minimum percentage (default 50) is followed.
+- Finding: the gate is applied to every Under trade, normal and recovery (`ScorePct >= minimum`). Only the Over side (`ContractSide` 1, not the default) has no score check. Nothing showed the score of a trade, and the setting was buried among the others.
+- Change: `MinScorePct` renamed `MINIMUM SCORE PERCENT` and moved to the first line of Run once at start; start message shows it; each purchase writes market, barrier, score and minimum to the Journal. No trade rule changed.
+- Checked: Python run of the real XML blocks on random ticks at minimum 50/65/80/101: every purchase met the minimum by an independent score; `validate-free-bots.js` passes. NOT checked: Bot Builder load, demo run, Jest.
