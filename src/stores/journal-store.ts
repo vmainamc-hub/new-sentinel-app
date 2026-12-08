@@ -70,6 +70,13 @@ export interface IJournalStore {
     restoreStoredJournals: () => void;
 }
 
+// Only plain-string messages survive a JSON round trip through session storage. React elements, functions
+// and Error objects come back as dead objects and crash the journal when rendered (React error #31).
+const keepStorableMessages = (items: unknown): TMessageItem[] =>
+    Array.isArray(items)
+        ? items.filter(item => item && typeof (item as TMessageItem).message === 'string')
+        : [];
+
 export default class JournalStore {
     root_store: RootStore;
     core: RootStore['core'];
@@ -117,7 +124,7 @@ export default class JournalStore {
         const client = this.core.client as RootStore['client'];
         const { loginid } = client;
         this.journal_filters = getSetting('journal_filter') ?? this.filters.map(filter => filter.id);
-        this.unfiltered_messages = getStoredItemsByUser(this.JOURNAL_CACHE, loginid, []);
+        this.unfiltered_messages = keepStorableMessages(getStoredItemsByUser(this.JOURNAL_CACHE, loginid, []));
     }
 
     getServerTime() {
@@ -338,7 +345,7 @@ export default class JournalStore {
             () => this.unfiltered_messages,
             unfiltered_messages => {
                 const stored_journals = getStoredItemsByKey(this.JOURNAL_CACHE, {});
-                stored_journals[client.loginid as string] = unfiltered_messages?.slice(0, 5000);
+                stored_journals[client.loginid as string] = keepStorableMessages(unfiltered_messages).slice(0, 5000);
                 setStoredItemsByKey(this.JOURNAL_CACHE, stored_journals);
             }
         );
@@ -353,7 +360,9 @@ export default class JournalStore {
                     );
                     return !!has_account;
                 });
-                this.unfiltered_messages = getStoredItemsByUser(this.JOURNAL_CACHE, loginid, []);
+                this.unfiltered_messages = keepStorableMessages(
+                    getStoredItemsByUser(this.JOURNAL_CACHE, loginid, [])
+                );
                 if (this.unfiltered_messages.length === 0) {
                     this.pushMessage(LogTypes.WELCOME, MessageTypes.SUCCESS, 'journal__text');
                 } else if (this.unfiltered_messages.length > 0) {
