@@ -756,6 +756,13 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - Not changeable: a buy request already sent to Deriv before Stop goes through and is settled as normal; the Stop-with-open-contract behaviour is unchanged.
 - Checked: both files parse (esbuild). NOT checked: jest (no node_modules here), a live run. Overlord has its own engine and was fixed separately (68d04ec).
 
+## Free Bot 93: priority to markets where Under is rising (2026-12-08)
+- Request: when bot 93 trades Under, prefer markets where the digits 0-5 are increasing in percentage, the red bar is in 0-5 and the most increasing digit is in 0-5.
+- Change (`masika-recovery-watch-bot.xml`, text in `bots.json` and `domains/apex-sentinel.json`): `before_purchase` now evaluates all 13 markets instead of stopping at the first that shows the entry. Each qualified market gets `RiseScore` 0-3 from the new procedure `Score market`: +1 if digits 0-5 are more frequent in the last `RiseWindow` (300) ticks than in the 300 before; +1 if the red bar (least frequent digit over `RedWindow` 1000 ticks) is 0-5; +1 if the most increasing digit (biggest gain in count vs the previous 300, must gain at least 1) is 0-5. The highest score is traded; ties keep the existing rotation (first after the last traded market). Applies to Under 7 and to Under 6 recovery; Over (ContractSide 1) scores 0 and behaves as before.
+- Setting `MinRiseScore` (default 0 = priority only). Set it to 3 to trade Under only when all three signs hold; then the bot waits when no market has all three.
+- Needs 1000 ticks per market before scores are non-zero; until then the bot trades in rotation as before. All other rules (entry, recovery, cooldown, stakes, stops) are unchanged.
+- Checked: XML well-formed, unique ids, no undeclared variables, `validate-free-bots.js` passes; a small interpreter ran the real XML (`Score market` and the market loop) on random ticks: scores equal an independent Python version on 300/300 cases, and the best-score, tie, strict, Over and no-market cases behave as intended. NOT checked: Bot Builder load, a demo run, Jest. Like the Apex Intel rising filter, this describes the last 600-1000 ticks; it does not predict the next digit.
+
 ## Free Bot 93: congratulatory message at target profit (2026-11-30)
 - When total profit reaches `TakeProfit` (500), the bot now shows "Congratulations! Target profit reached. Total profit: <amount> - well done, the bot has stopped." (success notification with the "Earned money" sound) before it stops. Before it was a silent "Take profit reached - bot stopped". Added the `Message` variable. Bot 92 not changed.
 - Checked: XML well-formed, unique ids, `validate-free-bots.js` passes. NOT checked: Bot Builder load or a run.
