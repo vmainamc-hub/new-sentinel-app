@@ -762,6 +762,12 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - Expect far fewer Under trades; the bot waits until a market passes. Needs 1000 ticks per market first (history is fetched at start, so this is immediate).
 - Checked: XML well-formed, unique ids, no undeclared variables, validator passes; interpreter run of the real XML equals an independent Python version on 300/300 random markets, strict/Over/none cases behave. NOT checked: Bot Builder load, a demo run, Jest. It describes recent ticks, it does not predict the next digit.
 
+## Free Bot 93: percentage ranking with a minimum score (2026-12-08)
+- Report: with all 5 checks required (v2) no trade was placed for several minutes.
+- Change: `Score market` now also gives `ScorePct` (= points / `MaxScore` 5 x 100). Among the markets whose entry fires, the highest `ScorePct` is traded (ties by rotation) if it reaches `MinScorePct` (default 60 = 3 of 5; was an all-5 requirement). `MinScorePct` 0 = pure ranking, 100 = all checks. Over side unchanged.
+- Limit: the entry must still fire on the newest tick, so ranking only matters when two or more markets fire together; the threshold is what sets how often it trades.
+- Checked: well-formed, unique ids, no undeclared variables, interpreter run of the real XML matches a Python reference on 300/300 random markets (and ScorePct = 20 x points). NOT checked: Bot Builder, demo run, Jest.
+
 ## Free Bot 93: congratulatory message at target profit (2026-11-30)
 - When total profit reaches `TakeProfit` (500), the bot now shows "Congratulations! Target profit reached. Total profit: <amount> - well done, the bot has stopped." (success notification with the "Earned money" sound) before it stops. Before it was a silent "Take profit reached - bot stopped". Added the `Message` variable. Bot 92 not changed.
 - Checked: XML well-formed, unique ids, `validate-free-bots.js` passes. NOT checked: Bot Builder load or a run.
