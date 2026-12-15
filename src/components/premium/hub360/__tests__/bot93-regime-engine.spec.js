@@ -62,20 +62,24 @@ describe('Bot 93 five-check score and regime measurements', () => {
         expect(result.required).toBe(1000);
     });
 
-    test('returns the weighted score components and a maximum of 100', () => {
-        const digits = [];
-        // Previous 300: more high digits and more 9s.
-        for (let i = 0; i < 300; i += 1) digits.push(i < 70 ? 9 : i % 6);
-        // Recent 300: more low digits, fewer 9s, and a rising low digit.
-        for (let i = 0; i < 300; i += 1) digits.push(i < 20 ? 9 : i % 6);
-        // Remaining 400 complete the 1,000-tick score window.
-        for (let i = 0; i < 400; i += 1) digits.push(i % 7);
-        const result = computeMasikaScore(digits);
+    test('matches all five weighted score checks and the XML rising-digit tie-break', () => {
+        const prefix = Array(400).fill(9);
+        const previous = [...Array(10).fill(0), ...Array(20).fill(1), ...Array(30).fill(2), ...Array(240).fill(9)];
+        const recent = [...Array(20).fill(0), ...Array(30).fill(1), ...Array(40).fill(2), ...Array(210).fill(9)];
+        const result = computeMasikaScore([...prefix, ...previous, ...recent]);
         expect(result.ready).toBe(true);
         expect(result.components).toHaveLength(5);
-        expect(result.score).toBeGreaterThanOrEqual(0);
-        expect(result.score).toBeLessThanOrEqual(100);
-        expect(result.scorePct).toBe(result.score);
+        expect(result.components.every(component => component.passed)).toBe(true);
+        expect(result.riseDigit).toBe(2);
+        expect(result.riseGain).toBe(10);
+        expect(result.score).toBe(100);
+        expect(result.scorePct).toBe(100);
+    });
+
+    test('does not award the rising-digit points when no digit gained at least one count', () => {
+        const result = computeMasikaScore(Array(1000).fill(4));
+        expect(result.riseDigit).toBe(-1);
+        expect(result.components[4].passed).toBe(false);
     });
 
     test('entropy is normalized and Jensen-Shannon divergence is bounded', () => {
