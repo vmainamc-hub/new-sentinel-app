@@ -464,10 +464,34 @@ const Bot93Gate = () => {
                     <div className='b93-gate__detail-grid'>
                         <div className='b93-gate__metric'><span>MASIKA SCORE</span><strong>{selected.score?.ready ? `${selected.score.scorePct}%` : 'COLLECTING'}</strong><small>Five original weighted checks</small></div>
                         <div className='b93-gate__metric'><span>UNDER WIN RATE</span><strong>{selected.underRate === null ? '—' : `${(selected.underRate * 100).toFixed(1)}%`}</strong><small>Recent {BOT93_DEFAULTS.riseWindow} ticks · baseline {(selected.baseline * 100).toFixed(0)}%</small></div>
-                        <div className='b93-gate__metric'><span>95% WILSON RANGE</span><strong>{selected.interval ? `${selected.interval.lower.toFixed(1)}–${selected.interval.upper.toFixed(1)}%` : '—'}</strong><small>Descriptive uncertainty, not a forecast</small></div>
+                        <div className='b93-gate__metric'><span>95% WILSON RANGE</span><strong>{selected.interval ? `${selected.interval.lower.toFixed(1)}–${selected.interval.upper.toFixed(1)}%` : '—'}</strong><small>Frequentist interval · descriptive only</small></div>
                         <div className='b93-gate__metric'><span>J-S DIVERGENCE</span><strong>{selected.divergence === null ? '—' : selected.divergence.toFixed(4)}</strong><small>Latest 300 vs preceding 300</small></div>
                         <div className='b93-gate__metric'><span>NORMALIZED ENTROPY</span><strong>{selected.entropy === null ? '—' : selected.entropy.toFixed(3)}</strong><small>0 = concentrated · 1 = uniform</small></div>
                         <div className='b93-gate__metric'><span>LONGEST LOSING RUN</span><strong>{selected.lossRun}</strong><small>Within the latest 300 ticks</small></div>
+                    </div>
+                    <div className='b93-gate__detail-grid b93-gate__advanced-grid'>
+                        <div className='b93-gate__metric'><span>BAYESIAN UNDER ESTIMATE</span><strong>{selected.bayesian ? `${selected.bayesian.mean.toFixed(1)}%` : '—'}</strong><small>Jeffreys prior · approximate 95% range {selected.bayesian ? `${selected.bayesian.lower.toFixed(1)}–${selected.bayesian.upper.toFixed(1)}%` : ''}</small></div>
+                        <div className='b93-gate__metric'><span>MARKOV P(UNDER | UNDER)</span><strong>{selected.markov?.underAfterUnder === null ? '—' : `${(selected.markov.underAfterUnder * 100).toFixed(1)}%`}</strong><small>{selected.markov?.transitions ?? 0} transitions · conditional, not predictive certainty</small></div>
+                        <div className='b93-gate__metric'><span>KALMAN UNDER-RATE</span><strong>{selected.kalman ? `${selected.kalman.estimate.toFixed(1)}%` : '—'}</strong><small>{selected.kalman ? `Trend ${selected.kalman.trend >= 0 ? '+' : ''}${selected.kalman.trend.toFixed(1)} pp · ±${selected.kalman.standardError.toFixed(1)} pp` : 'Collecting rate blocks'}</small></div>
+                        <div className='b93-gate__metric'><span>LOSS CUSUM</span><strong>{selected.lossCusum.toFixed(2)}</strong><small>Persistent loss-pressure detector · block at 6</small></div>
+                    </div>
+                    <div className='b93-gate__rolling'>
+                        <div className='b93-gate__rolling-head'><b>ROLLING UNDER WINDOWS</b><span>Observed Under win share · entropy shown as H</span></div>
+                        <div className='b93-gate__window-grid'>
+                            {selected.rollingWindows?.map(window => (
+                                <div className='b93-gate__window' key={window.window}>
+                                    <span>{window.window >= 1000 ? `${(window.window / 1000).toFixed(window.window % 1000 ? 1 : 0)}K` : window.window} TICKS</span>
+                                    <strong>{window.ready ? `${window.underRate.toFixed(1)}%` : '—'}</strong>
+                                    <small>{window.sampleSize.toLocaleString()}/{window.window.toLocaleString()} · H {window.entropy === null ? '—' : window.entropy.toFixed(2)}</small>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                    <div className='b93-gate__risk-breakdown'>
+                        <span>RISK CONTRIBUTIONS</span>
+                        {Object.entries(selected.dangerParts || {}).map(([key, value]) => (
+                            <small key={key}>{key.replace('Risk', '').toUpperCase()} <b>{value.toFixed(1)}</b></small>
+                        ))}
                     </div>
                     <div className='b93-gate__checks'>
                         <h4>BOT 93 SCORE BREAKDOWN</h4>
@@ -490,7 +514,7 @@ const Bot93Gate = () => {
             )}
 
             <footer className='b93-gate__footnote'>
-                This tool does not start Bot 93 or place trades. “RUN BOT 93” means the observed entry, score and risk gates currently pass; you still start Bot 93 yourself in Free Bots. Monitoring uses Apex Sentinel’s shared Deriv feed and this browser session. Closing the app stops live monitoring; saved tick history is retained locally and resumes when you return. Set NORMAL / RECOVERY and cooldown to match Bot 93’s actual internal state.
+                This tool does not start Bot 93 or place trades. “RUN BOT 93” means the observed entry, original Masika score and added risk gates currently pass; you still start Bot 93 yourself in Free Bots. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and CUSUM / regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY and cooldown to match Bot 93’s actual internal state. Keep Bot 93 on its reference Under 7 / recovery Under 6 settings for this gate to remain aligned.
             </footer>
         </section>
     );
