@@ -5,6 +5,8 @@
     <variable id="var_Message">Message</variable>
     <variable id="var_RECOVERY_CONTRACT">RECOVERY CONTRACT</variable>
     <variable id="var_RecoveryType">RecoveryType</variable>
+    <variable id="var_AUTO_WINDOW">AUTO WINDOW</variable>
+    <variable id="var_AutoWindow">AutoWindow</variable>
     <variable id="var_BASE_STAKE">BASE STAKE</variable>
     <variable id="var_MAX_STAKE_MULTIPLE">MAX STAKE MULTIPLE</variable>
     <variable id="var_MaxStake">MaxStake</variable>
@@ -23,30 +25,33 @@
     <variable id="var_STOP_LOSS">STOP LOSS</variable>
     <variable id="var_TAKE_PROFIT">TAKE PROFIT</variable>
     <variable id="var_SPLIT_PARTS">SPLIT PARTS</variable>
-    <variable id="var_OddPct">OddPct</variable>
+    <variable id="var_WinLen">WinLen</variable>
+    <variable id="var_Digits">Digits</variable>
+    <variable id="var_AutoIdx">AutoIdx</variable>
+    <variable id="var_OddCount">OddCount</variable>
     <variable id="var_Lean">Lean</variable>
   </variables>
-  <block type="trade_definition" id="b134" deletable="false" x="0" y="110">
+  <block type="trade_definition" id="b154" deletable="false" x="0" y="110">
     <statement name="TRADE_OPTIONS">
-      <block type="trade_definition_market" id="b135" deletable="false" movable="false">
+      <block type="trade_definition_market" id="b155" deletable="false" movable="false">
         <field name="MARKET_LIST">synthetic_index</field>
         <field name="SUBMARKET_LIST">random_index</field>
         <field name="SYMBOL_LIST">R_100</field>
         <next>
-          <block type="trade_definition_tradetype" id="b136" deletable="false" movable="false">
+          <block type="trade_definition_tradetype" id="b156" deletable="false" movable="false">
             <field name="TRADETYPECAT_LIST">digits</field>
             <field name="TRADETYPE_LIST">overunder</field>
             <next>
-              <block type="trade_definition_contracttype" id="b137" deletable="false" movable="false">
+              <block type="trade_definition_contracttype" id="b157" deletable="false" movable="false">
                 <field name="TYPE_LIST">both</field>
                 <next>
-                  <block type="trade_definition_candleinterval" id="b138" deletable="false" movable="false">
+                  <block type="trade_definition_candleinterval" id="b158" deletable="false" movable="false">
                     <field name="CANDLEINTERVAL_LIST">60</field>
                     <next>
-                      <block type="trade_definition_restartbuysell" id="b139" deletable="false" movable="false">
+                      <block type="trade_definition_restartbuysell" id="b159" deletable="false" movable="false">
                         <field name="TIME_MACHINE_ENABLED">FALSE</field>
                         <next>
-                          <block type="trade_definition_restartonerror" id="b140" deletable="false" movable="false">
+                          <block type="trade_definition_restartonerror" id="b160" deletable="false" movable="false">
                             <field name="RESTARTONERROR">TRUE</field>
                           </block>
                         </next>
@@ -61,7 +66,7 @@
       </block>
     </statement>
     <statement name="INITIALIZATION">
-      <block type="variables_set" id="b133">
+      <block type="variables_set" id="b153">
         <field name="VAR" id="var_BASE_STAKE">BASE STAKE</field>
         <comment pinned="false" h="110" w="300">SETTINGS (change these before pressing Run).
 BASE STAKE: the stake of every normal Under trade.</comment>
@@ -71,7 +76,7 @@ BASE STAKE: the stake of every normal Under trade.</comment>
           </block>
         </value>
         <next>
-          <block type="variables_set" id="b132">
+          <block type="variables_set" id="b152">
             <field name="VAR" id="var_UNDER_BARRIER">UNDER BARRIER</field>
             <comment pinned="false" h="110" w="300">UNDER BARRIER: the constant contract is Under this digit (1-9). Default 5.</comment>
             <value name="VALUE">
@@ -80,193 +85,202 @@ BASE STAKE: the stake of every normal Under trade.</comment>
               </block>
             </value>
             <next>
-              <block type="variables_set" id="b131">
+              <block type="variables_set" id="b151">
                 <field name="VAR" id="var_RECOVERY_CONTRACT">RECOVERY CONTRACT</field>
-                <comment pinned="false" h="110" w="300">RECOVERY CONTRACT: type EVEN, ODD, AUTO FOLLOW or AUTO REVERSE. After a loss the bot trades this contract until the loss is recovered. AUTO FOLLOW trades whichever of Even/Odd appeared more in the last 50 digits, AUTO REVERSE the one that appeared less. To look at more or fewer digits, change the 50 in the Odd % block in Purchase conditions.</comment>
+                <comment pinned="false" h="110" w="300">RECOVERY CONTRACT: type EVEN, ODD, AUTO FOLLOW or AUTO REVERSE. After a loss the bot trades this contract until the loss is recovered. AUTO FOLLOW trades whichever of Even/Odd appeared more in the last AUTO WINDOW digits, AUTO REVERSE the one that appeared less.</comment>
                 <value name="VALUE">
                   <block type="text" id="b003">
                     <field name="TEXT">EVEN</field>
                   </block>
                 </value>
                 <next>
-                  <block type="variables_set" id="b130">
-                    <field name="VAR" id="var_SPLIT_PARTS">SPLIT PARTS</field>
-                    <comment pinned="false" h="110" w="300">SPLIT PARTS: the loss is recovered over this many wins instead of all at once. Higher = smaller stakes.</comment>
+                  <block type="variables_set" id="b150">
+                    <field name="VAR" id="var_AUTO_WINDOW">AUTO WINDOW</field>
+                    <comment pinned="false" h="110" w="300">AUTO WINDOW: how many of the latest digits AUTO FOLLOW / AUTO REVERSE look at. Smaller = switches faster (try 5 to 10), bigger = switches slower (50, 100). Only used by the AUTO choices.</comment>
                     <value name="VALUE">
                       <block type="math_number" id="b004">
-                        <field name="NUM">3</field>
+                        <field name="NUM">10</field>
                       </block>
                     </value>
                     <next>
-                      <block type="variables_set" id="b129">
-                        <field name="VAR" id="var_MAX_STAKE_MULTIPLE">MAX STAKE MULTIPLE</field>
-                        <comment pinned="false" h="110" w="300">MAX STAKE MULTIPLE: no stake is ever bigger than BASE STAKE x this number.</comment>
+                      <block type="variables_set" id="b149">
+                        <field name="VAR" id="var_SPLIT_PARTS">SPLIT PARTS</field>
+                        <comment pinned="false" h="110" w="300">SPLIT PARTS: the loss is recovered over this many wins instead of all at once. Higher = smaller stakes.</comment>
                         <value name="VALUE">
                           <block type="math_number" id="b005">
-                            <field name="NUM">8</field>
+                            <field name="NUM">3</field>
                           </block>
                         </value>
                         <next>
-                          <block type="variables_set" id="b128">
-                            <field name="VAR" id="var_MAX_LOSSES_IN_A_ROW">MAX LOSSES IN A ROW</field>
-                            <comment pinned="false" h="110" w="300">MAX LOSSES IN A ROW: after this many losses in a row the bot accepts the loss, goes back to Under at BASE STAKE and starts over.</comment>
+                          <block type="variables_set" id="b148">
+                            <field name="VAR" id="var_MAX_STAKE_MULTIPLE">MAX STAKE MULTIPLE</field>
+                            <comment pinned="false" h="110" w="300">MAX STAKE MULTIPLE: no stake is ever bigger than BASE STAKE x this number.</comment>
                             <value name="VALUE">
                               <block type="math_number" id="b006">
-                                <field name="NUM">6</field>
+                                <field name="NUM">8</field>
                               </block>
                             </value>
                             <next>
-                              <block type="variables_set" id="b127">
-                                <field name="VAR" id="var_TAKE_PROFIT">TAKE PROFIT</field>
-                                <comment pinned="false" h="110" w="300">TAKE PROFIT: the bot stops when total profit reaches this amount.</comment>
+                              <block type="variables_set" id="b147">
+                                <field name="VAR" id="var_MAX_LOSSES_IN_A_ROW">MAX LOSSES IN A ROW</field>
+                                <comment pinned="false" h="110" w="300">MAX LOSSES IN A ROW: after this many losses in a row the bot accepts the loss, goes back to Under at BASE STAKE and starts over.</comment>
                                 <value name="VALUE">
                                   <block type="math_number" id="b007">
-                                    <field name="NUM">20</field>
+                                    <field name="NUM">6</field>
                                   </block>
                                 </value>
                                 <next>
-                                  <block type="variables_set" id="b126">
-                                    <field name="VAR" id="var_STOP_LOSS">STOP LOSS</field>
-                                    <comment pinned="false" h="110" w="300">STOP LOSS: the bot stops before total loss would pass this amount (a positive number).</comment>
+                                  <block type="variables_set" id="b146">
+                                    <field name="VAR" id="var_TAKE_PROFIT">TAKE PROFIT</field>
+                                    <comment pinned="false" h="110" w="300">TAKE PROFIT: the bot stops when total profit reaches this amount.</comment>
                                     <value name="VALUE">
                                       <block type="math_number" id="b008">
-                                        <field name="NUM">50</field>
+                                        <field name="NUM">20</field>
                                       </block>
                                     </value>
                                     <next>
-                                      <block type="variables_set" id="b125">
-                                        <field name="VAR" id="var_UnderDigit">UnderDigit</field>
+                                      <block type="variables_set" id="b145">
+                                        <field name="VAR" id="var_STOP_LOSS">STOP LOSS</field>
+                                        <comment pinned="false" h="110" w="300">STOP LOSS: the bot stops before total loss would pass this amount (a positive number).</comment>
                                         <value name="VALUE">
-                                          <block type="math_round" id="b010">
-                                            <field name="OP">ROUND</field>
-                                            <value name="NUM">
-                                              <block type="variables_get" id="b009">
-                                                <field name="VAR" id="var_UNDER_BARRIER">UNDER BARRIER</field>
-                                              </block>
-                                            </value>
+                                          <block type="math_number" id="b009">
+                                            <field name="NUM">50</field>
                                           </block>
                                         </value>
                                         <next>
-                                          <block type="controls_if" id="b124">
-                                            <value name="IF0">
-                                              <block type="logic_operation" id="b017">
-                                                <field name="OP">OR</field>
-                                                <value name="A">
-                                                  <block type="logic_compare" id="b013">
-                                                    <field name="OP">LT</field>
-                                                    <value name="A">
-                                                      <block type="variables_get" id="b011">
-                                                        <field name="VAR" id="var_UnderDigit">UnderDigit</field>
-                                                      </block>
-                                                    </value>
-                                                    <value name="B">
-                                                      <block type="math_number" id="b012">
-                                                        <field name="NUM">1</field>
-                                                      </block>
-                                                    </value>
-                                                  </block>
-                                                </value>
-                                                <value name="B">
-                                                  <block type="logic_compare" id="b016">
-                                                    <field name="OP">GT</field>
-                                                    <value name="A">
-                                                      <block type="variables_get" id="b014">
-                                                        <field name="VAR" id="var_UnderDigit">UnderDigit</field>
-                                                      </block>
-                                                    </value>
-                                                    <value name="B">
-                                                      <block type="math_number" id="b015">
-                                                        <field name="NUM">9</field>
-                                                      </block>
-                                                    </value>
+                                          <block type="variables_set" id="b144">
+                                            <field name="VAR" id="var_UnderDigit">UnderDigit</field>
+                                            <value name="VALUE">
+                                              <block type="math_round" id="b011">
+                                                <field name="OP">ROUND</field>
+                                                <value name="NUM">
+                                                  <block type="variables_get" id="b010">
+                                                    <field name="VAR" id="var_UNDER_BARRIER">UNDER BARRIER</field>
                                                   </block>
                                                 </value>
                                               </block>
                                             </value>
-                                            <statement name="DO0">
-                                              <block type="variables_set" id="b123">
-                                                <field name="VAR" id="var_UnderDigit">UnderDigit</field>
-                                                <value name="VALUE">
-                                                  <block type="math_number" id="b018">
-                                                    <field name="NUM">5</field>
-                                                  </block>
-                                                </value>
-                                                <next>
-                                                  <block type="text_join" id="b122">
-                                                    <field name="VARIABLE" id="var_Message">Message</field>
-                                                    <statement name="STACK">
-                                                      <block type="text_statement" id="b121">
-                                                        <value name="TEXT">
-                                                          <block type="text" id="b019">
-                                                            <field name="TEXT">UNDER BARRIER must be from 1 to 9 - using 5.</field>
-                                                          </block>
-                                                        </value>
-                                                      </block>
-                                                    </statement>
-                                                    <next>
-                                                      <block type="notify" id="b120">
-                                                        <field name="NOTIFICATION_TYPE">warn</field>
-                                                        <field name="NOTIFICATION_SOUND">silent</field>
-                                                        <value name="MESSAGE">
-                                                          <block type="variables_get" id="b020">
-                                                            <field name="VAR" id="var_Message">Message</field>
-                                                          </block>
-                                                        </value>
-                                                      </block>
-                                                    </next>
-                                                  </block>
-                                                </next>
-                                              </block>
-                                            </statement>
                                             <next>
-                                              <block type="variables_set" id="b119">
-                                                <field name="VAR" id="var_RecoveryType">RecoveryType</field>
-                                                <value name="VALUE">
-                                                  <block type="text_changeCase" id="b022">
-                                                    <field name="CASE">UPPERCASE</field>
-                                                    <value name="TEXT">
-                                                      <block type="variables_get" id="b021">
-                                                        <field name="VAR" id="var_RECOVERY_CONTRACT">RECOVERY CONTRACT</field>
+                                              <block type="controls_if" id="b143">
+                                                <value name="IF0">
+                                                  <block type="logic_operation" id="b018">
+                                                    <field name="OP">OR</field>
+                                                    <value name="A">
+                                                      <block type="logic_compare" id="b014">
+                                                        <field name="OP">LT</field>
+                                                        <value name="A">
+                                                          <block type="variables_get" id="b012">
+                                                            <field name="VAR" id="var_UnderDigit">UnderDigit</field>
+                                                          </block>
+                                                        </value>
+                                                        <value name="B">
+                                                          <block type="math_number" id="b013">
+                                                            <field name="NUM">1</field>
+                                                          </block>
+                                                        </value>
+                                                      </block>
+                                                    </value>
+                                                    <value name="B">
+                                                      <block type="logic_compare" id="b017">
+                                                        <field name="OP">GT</field>
+                                                        <value name="A">
+                                                          <block type="variables_get" id="b015">
+                                                            <field name="VAR" id="var_UnderDigit">UnderDigit</field>
+                                                          </block>
+                                                        </value>
+                                                        <value name="B">
+                                                          <block type="math_number" id="b016">
+                                                            <field name="NUM">9</field>
+                                                          </block>
+                                                        </value>
                                                       </block>
                                                     </value>
                                                   </block>
                                                 </value>
+                                                <statement name="DO0">
+                                                  <block type="variables_set" id="b142">
+                                                    <field name="VAR" id="var_UnderDigit">UnderDigit</field>
+                                                    <value name="VALUE">
+                                                      <block type="math_number" id="b019">
+                                                        <field name="NUM">5</field>
+                                                      </block>
+                                                    </value>
+                                                    <next>
+                                                      <block type="text_join" id="b141">
+                                                        <field name="VARIABLE" id="var_Message">Message</field>
+                                                        <statement name="STACK">
+                                                          <block type="text_statement" id="b140">
+                                                            <value name="TEXT">
+                                                            <block type="text" id="b020">
+                                                            <field name="TEXT">UNDER BARRIER must be from 1 to 9 - using 5.</field>
+                                                            </block>
+                                                            </value>
+                                                          </block>
+                                                        </statement>
+                                                        <next>
+                                                          <block type="notify" id="b139">
+                                                            <field name="NOTIFICATION_TYPE">warn</field>
+                                                            <field name="NOTIFICATION_SOUND">silent</field>
+                                                            <value name="MESSAGE">
+                                                            <block type="variables_get" id="b021">
+                                                            <field name="VAR" id="var_Message">Message</field>
+                                                            </block>
+                                                            </value>
+                                                          </block>
+                                                        </next>
+                                                      </block>
+                                                    </next>
+                                                  </block>
+                                                </statement>
                                                 <next>
-                                                  <block type="controls_if" id="b118">
-                                                    <value name="IF0">
-                                                      <block type="logic_operation" id="b037">
-                                                        <field name="OP">AND</field>
-                                                        <value name="A">
-                                                          <block type="logic_operation" id="b033">
+                                                  <block type="variables_set" id="b138">
+                                                    <field name="VAR" id="var_RecoveryType">RecoveryType</field>
+                                                    <value name="VALUE">
+                                                      <block type="text_changeCase" id="b023">
+                                                        <field name="CASE">UPPERCASE</field>
+                                                        <value name="TEXT">
+                                                          <block type="variables_get" id="b022">
+                                                            <field name="VAR" id="var_RECOVERY_CONTRACT">RECOVERY CONTRACT</field>
+                                                          </block>
+                                                        </value>
+                                                      </block>
+                                                    </value>
+                                                    <next>
+                                                      <block type="controls_if" id="b137">
+                                                        <value name="IF0">
+                                                          <block type="logic_operation" id="b038">
                                                             <field name="OP">AND</field>
                                                             <value name="A">
-                                                            <block type="logic_operation" id="b029">
+                                                            <block type="logic_operation" id="b034">
                                                             <field name="OP">AND</field>
                                                             <value name="A">
-                                                            <block type="logic_compare" id="b025">
+                                                            <block type="logic_operation" id="b030">
+                                                            <field name="OP">AND</field>
+                                                            <value name="A">
+                                                            <block type="logic_compare" id="b026">
                                                             <field name="OP">NEQ</field>
                                                             <value name="A">
-                                                            <block type="variables_get" id="b023">
+                                                            <block type="variables_get" id="b024">
                                                             <field name="VAR" id="var_RecoveryType">RecoveryType</field>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="text" id="b024">
+                                                            <block type="text" id="b025">
                                                             <field name="TEXT">EVEN</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="logic_compare" id="b028">
+                                                            <block type="logic_compare" id="b029">
                                                             <field name="OP">NEQ</field>
                                                             <value name="A">
-                                                            <block type="variables_get" id="b026">
+                                                            <block type="variables_get" id="b027">
                                                             <field name="VAR" id="var_RecoveryType">RecoveryType</field>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="text" id="b027">
+                                                            <block type="text" id="b028">
                                                             <field name="TEXT">ODD</field>
                                                             </block>
                                                             </value>
@@ -275,362 +289,445 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="logic_compare" id="b032">
+                                                            <block type="logic_compare" id="b033">
                                                             <field name="OP">NEQ</field>
                                                             <value name="A">
-                                                            <block type="variables_get" id="b030">
+                                                            <block type="variables_get" id="b031">
                                                             <field name="VAR" id="var_RecoveryType">RecoveryType</field>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="text" id="b031">
+                                                            <block type="text" id="b032">
                                                             <field name="TEXT">AUTO FOLLOW</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </value>
-                                                          </block>
-                                                        </value>
-                                                        <value name="B">
-                                                          <block type="logic_compare" id="b036">
+                                                            </block>
+                                                            </value>
+                                                            <value name="B">
+                                                            <block type="logic_compare" id="b037">
                                                             <field name="OP">NEQ</field>
                                                             <value name="A">
-                                                            <block type="variables_get" id="b034">
+                                                            <block type="variables_get" id="b035">
                                                             <field name="VAR" id="var_RecoveryType">RecoveryType</field>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="text" id="b035">
+                                                            <block type="text" id="b036">
                                                             <field name="TEXT">AUTO REVERSE</field>
+                                                            </block>
+                                                            </value>
                                                             </block>
                                                             </value>
                                                           </block>
                                                         </value>
-                                                      </block>
-                                                    </value>
-                                                    <statement name="DO0">
-                                                      <block type="variables_set" id="b117">
-                                                        <field name="VAR" id="var_RecoveryType">RecoveryType</field>
-                                                        <value name="VALUE">
-                                                          <block type="text" id="b038">
+                                                        <statement name="DO0">
+                                                          <block type="variables_set" id="b136">
+                                                            <field name="VAR" id="var_RecoveryType">RecoveryType</field>
+                                                            <value name="VALUE">
+                                                            <block type="text" id="b039">
                                                             <field name="TEXT">EVEN</field>
-                                                          </block>
-                                                        </value>
-                                                        <next>
-                                                          <block type="text_join" id="b116">
+                                                            </block>
+                                                            </value>
+                                                            <next>
+                                                            <block type="text_join" id="b135">
                                                             <field name="VARIABLE" id="var_Message">Message</field>
                                                             <statement name="STACK">
-                                                            <block type="text_statement" id="b115">
+                                                            <block type="text_statement" id="b134">
                                                             <value name="TEXT">
-                                                            <block type="text" id="b039">
+                                                            <block type="text" id="b040">
                                                             <field name="TEXT">RECOVERY CONTRACT must be EVEN, ODD, AUTO FOLLOW or AUTO REVERSE - using EVEN.</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </statement>
                                                             <next>
-                                                            <block type="notify" id="b114">
+                                                            <block type="notify" id="b133">
                                                             <field name="NOTIFICATION_TYPE">warn</field>
                                                             <field name="NOTIFICATION_SOUND">silent</field>
                                                             <value name="MESSAGE">
-                                                            <block type="variables_get" id="b040">
+                                                            <block type="variables_get" id="b041">
                                                             <field name="VAR" id="var_Message">Message</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </next>
+                                                            </block>
+                                                            </next>
                                                           </block>
-                                                        </next>
-                                                      </block>
-                                                    </statement>
-                                                    <next>
-                                                      <block type="variables_set" id="b113">
-                                                        <field name="VAR" id="var_AutoMode">AutoMode</field>
-                                                        <value name="VALUE">
-                                                          <block type="math_number" id="b041">
-                                                            <field name="NUM">0</field>
-                                                          </block>
-                                                        </value>
+                                                        </statement>
                                                         <next>
-                                                          <block type="controls_if" id="b112">
+                                                          <block type="variables_set" id="b132">
+                                                            <field name="VAR" id="var_AutoMode">AutoMode</field>
+                                                            <value name="VALUE">
+                                                            <block type="math_number" id="b042">
+                                                            <field name="NUM">0</field>
+                                                            </block>
+                                                            </value>
+                                                            <next>
+                                                            <block type="controls_if" id="b131">
                                                             <value name="IF0">
-                                                            <block type="logic_compare" id="b044">
+                                                            <block type="logic_compare" id="b045">
                                                             <field name="OP">EQ</field>
                                                             <value name="A">
-                                                            <block type="variables_get" id="b042">
+                                                            <block type="variables_get" id="b043">
                                                             <field name="VAR" id="var_RecoveryType">RecoveryType</field>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="text" id="b043">
+                                                            <block type="text" id="b044">
                                                             <field name="TEXT">AUTO FOLLOW</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </value>
                                                             <statement name="DO0">
-                                                            <block type="variables_set" id="b111">
+                                                            <block type="variables_set" id="b130">
                                                             <field name="VAR" id="var_AutoMode">AutoMode</field>
                                                             <value name="VALUE">
-                                                            <block type="math_number" id="b045">
+                                                            <block type="math_number" id="b046">
                                                             <field name="NUM">1</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </statement>
                                                             <next>
-                                                            <block type="controls_if" id="b110">
+                                                            <block type="controls_if" id="b129">
                                                             <value name="IF0">
-                                                            <block type="logic_compare" id="b048">
+                                                            <block type="logic_compare" id="b049">
                                                             <field name="OP">EQ</field>
                                                             <value name="A">
-                                                            <block type="variables_get" id="b046">
+                                                            <block type="variables_get" id="b047">
                                                             <field name="VAR" id="var_RecoveryType">RecoveryType</field>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="text" id="b047">
+                                                            <block type="text" id="b048">
                                                             <field name="TEXT">AUTO REVERSE</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </value>
                                                             <statement name="DO0">
-                                                            <block type="variables_set" id="b109">
+                                                            <block type="variables_set" id="b128">
                                                             <field name="VAR" id="var_AutoMode">AutoMode</field>
                                                             <value name="VALUE">
-                                                            <block type="math_number" id="b049">
+                                                            <block type="math_number" id="b050">
                                                             <field name="NUM">2</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </statement>
                                                             <next>
-                                                            <block type="variables_set" id="b108">
+                                                            <block type="variables_set" id="b127">
                                                             <field name="VAR" id="var_LastPick">LastPick</field>
                                                             <value name="VALUE">
-                                                            <block type="text" id="b050">
+                                                            <block type="text" id="b051">
                                                             <field name="TEXT">EVEN</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="controls_if" id="b107">
+                                                            <block type="controls_if" id="b126">
                                                             <value name="IF0">
-                                                            <block type="logic_compare" id="b053">
+                                                            <block type="logic_compare" id="b054">
                                                             <field name="OP">EQ</field>
                                                             <value name="A">
-                                                            <block type="variables_get" id="b051">
+                                                            <block type="variables_get" id="b052">
                                                             <field name="VAR" id="var_RecoveryType">RecoveryType</field>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="text" id="b052">
+                                                            <block type="text" id="b053">
                                                             <field name="TEXT">ODD</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </value>
                                                             <statement name="DO0">
-                                                            <block type="variables_set" id="b106">
+                                                            <block type="variables_set" id="b125">
                                                             <field name="VAR" id="var_LastPick">LastPick</field>
                                                             <value name="VALUE">
-                                                            <block type="text" id="b054">
+                                                            <block type="text" id="b055">
                                                             <field name="TEXT">ODD</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </statement>
                                                             <next>
-                                                            <block type="variables_set" id="b105">
+                                                            <block type="variables_set" id="b124">
+                                                            <field name="VAR" id="var_AutoWindow">AutoWindow</field>
+                                                            <value name="VALUE">
+                                                            <block type="math_round" id="b057">
+                                                            <field name="OP">ROUND</field>
+                                                            <value name="NUM">
+                                                            <block type="variables_get" id="b056">
+                                                            <field name="VAR" id="var_AUTO_WINDOW">AUTO WINDOW</field>
+                                                            </block>
+                                                            </value>
+                                                            </block>
+                                                            </value>
+                                                            <next>
+                                                            <block type="controls_if" id="b123">
+                                                            <value name="IF0">
+                                                            <block type="logic_compare" id="b060">
+                                                            <field name="OP">LT</field>
+                                                            <value name="A">
+                                                            <block type="variables_get" id="b058">
+                                                            <field name="VAR" id="var_AutoWindow">AutoWindow</field>
+                                                            </block>
+                                                            </value>
+                                                            <value name="B">
+                                                            <block type="math_number" id="b059">
+                                                            <field name="NUM">1</field>
+                                                            </block>
+                                                            </value>
+                                                            </block>
+                                                            </value>
+                                                            <statement name="DO0">
+                                                            <block type="variables_set" id="b122">
+                                                            <field name="VAR" id="var_AutoWindow">AutoWindow</field>
+                                                            <value name="VALUE">
+                                                            <block type="math_number" id="b061">
+                                                            <field name="NUM">1</field>
+                                                            </block>
+                                                            </value>
+                                                            <next>
+                                                            <block type="text_join" id="b121">
+                                                            <field name="VARIABLE" id="var_Message">Message</field>
+                                                            <statement name="STACK">
+                                                            <block type="text_statement" id="b120">
+                                                            <value name="TEXT">
+                                                            <block type="text" id="b062">
+                                                            <field name="TEXT">AUTO WINDOW must be 1 or more - using 1.</field>
+                                                            </block>
+                                                            </value>
+                                                            </block>
+                                                            </statement>
+                                                            <next>
+                                                            <block type="notify" id="b119">
+                                                            <field name="NOTIFICATION_TYPE">warn</field>
+                                                            <field name="NOTIFICATION_SOUND">silent</field>
+                                                            <value name="MESSAGE">
+                                                            <block type="variables_get" id="b063">
+                                                            <field name="VAR" id="var_Message">Message</field>
+                                                            </block>
+                                                            </value>
+                                                            </block>
+                                                            </next>
+                                                            </block>
+                                                            </next>
+                                                            </block>
+                                                            </statement>
+                                                            <next>
+                                                            <block type="variables_set" id="b118">
                                                             <field name="VAR" id="var_Stake">Stake</field>
                                                             <value name="VALUE">
-                                                            <block type="variables_get" id="b055">
+                                                            <block type="variables_get" id="b064">
                                                             <field name="VAR" id="var_BASE_STAKE">BASE STAKE</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="variables_set" id="b104">
+                                                            <block type="variables_set" id="b117">
                                                             <field name="VAR" id="var_MaxStake">MaxStake</field>
                                                             <value name="VALUE">
-                                                            <block type="math_arithmetic" id="b058">
+                                                            <block type="math_arithmetic" id="b067">
                                                             <field name="OP">MULTIPLY</field>
                                                             <value name="A">
-                                                            <block type="variables_get" id="b056">
+                                                            <block type="variables_get" id="b065">
                                                             <field name="VAR" id="var_BASE_STAKE">BASE STAKE</field>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="variables_get" id="b057">
+                                                            <block type="variables_get" id="b066">
                                                             <field name="VAR" id="var_MAX_STAKE_MULTIPLE">MAX STAKE MULTIPLE</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="controls_if" id="b103">
+                                                            <block type="controls_if" id="b116">
                                                             <value name="IF0">
-                                                            <block type="logic_compare" id="b061">
+                                                            <block type="logic_compare" id="b070">
                                                             <field name="OP">LT</field>
                                                             <value name="A">
-                                                            <block type="variables_get" id="b059">
+                                                            <block type="variables_get" id="b068">
                                                             <field name="VAR" id="var_MaxStake">MaxStake</field>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="variables_get" id="b060">
+                                                            <block type="variables_get" id="b069">
                                                             <field name="VAR" id="var_BASE_STAKE">BASE STAKE</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </value>
                                                             <statement name="DO0">
-                                                            <block type="variables_set" id="b102">
+                                                            <block type="variables_set" id="b115">
                                                             <field name="VAR" id="var_MaxStake">MaxStake</field>
                                                             <value name="VALUE">
-                                                            <block type="variables_get" id="b062">
+                                                            <block type="variables_get" id="b071">
                                                             <field name="VAR" id="var_BASE_STAKE">BASE STAKE</field>
                                                             </block>
                                                             </value>
                                                             </block>
                                                             </statement>
                                                             <next>
-                                                            <block type="variables_set" id="b101">
+                                                            <block type="variables_set" id="b114">
                                                             <field name="VAR" id="var_InRecovery">InRecovery</field>
                                                             <value name="VALUE">
-                                                            <block type="math_number" id="b063">
+                                                            <block type="math_number" id="b072">
                                                             <field name="NUM">0</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="variables_set" id="b100">
+                                                            <block type="variables_set" id="b113">
                                                             <field name="VAR" id="var_AccLoss">AccLoss</field>
                                                             <value name="VALUE">
-                                                            <block type="math_number" id="b064">
+                                                            <block type="math_number" id="b073">
                                                             <field name="NUM">0</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="variables_set" id="b099">
+                                                            <block type="variables_set" id="b112">
                                                             <field name="VAR" id="var_LossLevel">LossLevel</field>
                                                             <value name="VALUE">
-                                                            <block type="math_number" id="b065">
+                                                            <block type="math_number" id="b074">
                                                             <field name="NUM">0</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="variables_set" id="b098">
+                                                            <block type="variables_set" id="b111">
                                                             <field name="VAR" id="var_WinsInRec">WinsInRec</field>
                                                             <value name="VALUE">
-                                                            <block type="math_number" id="b066">
+                                                            <block type="math_number" id="b075">
                                                             <field name="NUM">0</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="variables_set" id="b097">
+                                                            <block type="variables_set" id="b110">
                                                             <field name="VAR" id="var_Parts">Parts</field>
                                                             <value name="VALUE">
-                                                            <block type="math_number" id="b067">
+                                                            <block type="math_number" id="b076">
                                                             <field name="NUM">1</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="variables_set" id="b096">
+                                                            <block type="variables_set" id="b109">
                                                             <field name="VAR" id="var_LastProfit">LastProfit</field>
                                                             <value name="VALUE">
-                                                            <block type="math_number" id="b068">
+                                                            <block type="math_number" id="b077">
                                                             <field name="NUM">0</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="variables_set" id="b095">
+                                                            <block type="variables_set" id="b108">
                                                             <field name="VAR" id="var_TotalProfit">TotalProfit</field>
                                                             <value name="VALUE">
-                                                            <block type="math_number" id="b069">
+                                                            <block type="math_number" id="b078">
                                                             <field name="NUM">0</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="variables_set" id="b094">
+                                                            <block type="variables_set" id="b107">
                                                             <field name="VAR" id="var_RatioRec">RatioRec</field>
                                                             <comment pinned="false" h="110" w="300">Expected profit per 1 staked on a recovery win. Starts as an estimate and is replaced by the real figure after the first recovery win.</comment>
                                                             <value name="VALUE">
-                                                            <block type="math_number" id="b070">
+                                                            <block type="math_number" id="b079">
                                                             <field name="NUM">0.9</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_join" id="b093">
+                                                            <block type="text_join" id="b106">
                                                             <field name="VARIABLE" id="var_Message">Message</field>
                                                             <statement name="STACK">
-                                                            <block type="text_statement" id="b092">
+                                                            <block type="text_statement" id="b105">
                                                             <value name="TEXT">
-                                                            <block type="text" id="b071">
+                                                            <block type="text" id="b080">
                                                             <field name="TEXT">Bot 94 started. Under</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b091">
+                                                            <block type="text_statement" id="b104">
                                                             <value name="TEXT">
-                                                            <block type="variables_get" id="b072">
+                                                            <block type="variables_get" id="b081">
                                                             <field name="VAR" id="var_UnderDigit">UnderDigit</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b090">
+                                                            <block type="text_statement" id="b103">
                                                             <value name="TEXT">
-                                                            <block type="text" id="b073">
+                                                            <block type="text" id="b082">
                                                             <field name="TEXT">| recovery:</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b089">
+                                                            <block type="text_statement" id="b102">
                                                             <value name="TEXT">
-                                                            <block type="variables_get" id="b074">
+                                                            <block type="variables_get" id="b083">
                                                             <field name="VAR" id="var_RecoveryType">RecoveryType</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b088">
+                                                            <block type="text_statement" id="b101">
                                                             <value name="TEXT">
-                                                            <block type="text" id="b075">
+                                                            <block type="text" id="b084">
                                                             <field name="TEXT">| base stake:</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b087">
+                                                            <block type="text_statement" id="b100">
                                                             <value name="TEXT">
-                                                            <block type="variables_get" id="b076">
+                                                            <block type="variables_get" id="b085">
                                                             <field name="VAR" id="var_BASE_STAKE">BASE STAKE</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b086">
+                                                            <block type="text_statement" id="b099">
                                                             <value name="TEXT">
-                                                            <block type="text" id="b077">
+                                                            <block type="text" id="b086">
                                                             <field name="TEXT">| max stake:</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b085">
+                                                            <block type="text_statement" id="b098">
                                                             <value name="TEXT">
-                                                            <block type="variables_get" id="b078">
+                                                            <block type="variables_get" id="b087">
                                                             <field name="VAR" id="var_MaxStake">MaxStake</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b084">
+                                                            <block type="text_statement" id="b097">
                                                             <value name="TEXT">
-                                                            <block type="text" id="b079">
+                                                            <block type="text" id="b088">
                                                             <field name="TEXT">| max losses in a row:</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b083">
+                                                            <block type="text_statement" id="b096">
                                                             <value name="TEXT">
-                                                            <block type="variables_get" id="b080">
+                                                            <block type="variables_get" id="b089">
                                                             <field name="VAR" id="var_MAX_LOSSES_IN_A_ROW">MAX LOSSES IN A ROW</field>
                                                             </block>
                                                             </value>
+                                                            <next>
+                                                            <block type="text_statement" id="b095">
+                                                            <value name="TEXT">
+                                                            <block type="text" id="b090">
+                                                            <field name="TEXT">| auto window:</field>
+                                                            </block>
+                                                            </value>
+                                                            <next>
+                                                            <block type="text_statement" id="b094">
+                                                            <value name="TEXT">
+                                                            <block type="variables_get" id="b091">
+                                                            <field name="VAR" id="var_AutoWindow">AutoWindow</field>
+                                                            </block>
+                                                            </value>
+                                                            </block>
+                                                            </next>
+                                                            </block>
+                                                            </next>
                                                             </block>
                                                             </next>
                                                             </block>
@@ -652,14 +749,20 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                                                             </block>
                                                             </statement>
                                                             <next>
-                                                            <block type="notify" id="b082">
+                                                            <block type="notify" id="b093">
                                                             <field name="NOTIFICATION_TYPE">info</field>
                                                             <field name="NOTIFICATION_SOUND">silent</field>
                                                             <value name="MESSAGE">
-                                                            <block type="variables_get" id="b081">
+                                                            <block type="variables_get" id="b092">
                                                             <field name="VAR" id="var_Message">Message</field>
                                                             </block>
                                                             </value>
+                                                            </block>
+                                                            </next>
+                                                            </block>
+                                                            </next>
+                                                            </block>
+                                                            </next>
                                                             </block>
                                                             </next>
                                                             </block>
@@ -721,82 +824,82 @@ BASE STAKE: the stake of every normal Under trade.</comment>
       </block>
     </statement>
     <statement name="SUBMARKET">
-      <block type="trade_definition_tradeoptions" id="b141">
+      <block type="trade_definition_tradeoptions" id="b161">
         <mutation xmlns="http://www.w3.org/1999/xhtml" has_first_barrier="false" has_second_barrier="false" has_prediction="true"/>
         <field name="DURATIONTYPE_LIST">t</field>
         <value name="DURATION">
-          <block type="math_number" id="b142">
+          <block type="math_number" id="b162">
             <field name="NUM">1</field>
           </block>
         </value>
         <value name="AMOUNT">
-          <block type="variables_get" id="b143">
+          <block type="variables_get" id="b163">
             <field name="VAR" id="var_Stake">Stake</field>
           </block>
         </value>
         <value name="PREDICTION">
-          <block type="variables_get" id="b144">
+          <block type="variables_get" id="b164">
             <field name="VAR" id="var_UnderDigit">UnderDigit</field>
           </block>
         </value>
       </block>
     </statement>
   </block>
-  <block type="after_purchase" id="b323" deletable="false" x="1500" y="110">
+  <block type="after_purchase" id="b377" deletable="false" x="1500" y="110">
     <statement name="AFTERPURCHASE_STACK">
-      <block type="variables_set" id="b390">
+      <block type="variables_set" id="b444">
         <field name="VAR" id="var_LastProfit">LastProfit</field>
         <value name="VALUE">
-          <block type="read_details" id="b214">
+          <block type="read_details" id="b268">
             <field name="DETAIL_INDEX">4</field>
           </block>
         </value>
         <next>
-          <block type="math_change" id="b389">
+          <block type="math_change" id="b443">
             <field name="VAR" id="var_TotalProfit">TotalProfit</field>
             <value name="DELTA">
-              <block type="variables_get" id="b215">
+              <block type="variables_get" id="b269">
                 <field name="VAR" id="var_LastProfit">LastProfit</field>
               </block>
             </value>
             <next>
-              <block type="controls_if" id="b388">
+              <block type="controls_if" id="b442">
                 <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"/>
                 <value name="IF0">
-                  <block type="contract_check_result" id="b216">
+                  <block type="contract_check_result" id="b270">
                     <field name="CHECK_RESULT">win</field>
                   </block>
                 </value>
                 <statement name="DO0">
-                  <block type="controls_if" id="b383">
+                  <block type="controls_if" id="b437">
                     <value name="IF0">
-                      <block type="logic_compare" id="b219">
+                      <block type="logic_compare" id="b273">
                         <field name="OP">EQ</field>
                         <value name="A">
-                          <block type="variables_get" id="b217">
+                          <block type="variables_get" id="b271">
                             <field name="VAR" id="var_InRecovery">InRecovery</field>
                           </block>
                         </value>
                         <value name="B">
-                          <block type="math_number" id="b218">
+                          <block type="math_number" id="b272">
                             <field name="NUM">1</field>
                           </block>
                         </value>
                       </block>
                     </value>
                     <statement name="DO0">
-                      <block type="variables_set" id="b382">
+                      <block type="variables_set" id="b436">
                         <field name="VAR" id="var_RatioRec">RatioRec</field>
                         <value name="VALUE">
-                          <block type="math_arithmetic" id="b222">
+                          <block type="math_arithmetic" id="b276">
                             <field name="OP">DIVIDE</field>
                             <value name="A">
-                              <block type="variables_get" id="b220">
+                              <block type="variables_get" id="b274">
                                 <field name="VAR" id="var_LastProfit">LastProfit</field>
                               </block>
                             </value>
                             <value name="B">
-                              <block type="variables_get" id="b221">
+                              <block type="variables_get" id="b275">
                                 <field name="VAR" id="var_Stake">Stake</field>
                               </block>
                             </value>
@@ -805,63 +908,63 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                       </block>
                     </statement>
                     <next>
-                      <block type="variables_set" id="b381">
+                      <block type="variables_set" id="b435">
                         <field name="VAR" id="var_AccLoss">AccLoss</field>
                         <value name="VALUE">
-                          <block type="math_arithmetic" id="b225">
+                          <block type="math_arithmetic" id="b279">
                             <field name="OP">MINUS</field>
                             <value name="A">
-                              <block type="variables_get" id="b223">
+                              <block type="variables_get" id="b277">
                                 <field name="VAR" id="var_AccLoss">AccLoss</field>
                               </block>
                             </value>
                             <value name="B">
-                              <block type="variables_get" id="b224">
+                              <block type="variables_get" id="b278">
                                 <field name="VAR" id="var_LastProfit">LastProfit</field>
                               </block>
                             </value>
                           </block>
                         </value>
                         <next>
-                          <block type="controls_if" id="b380">
+                          <block type="controls_if" id="b434">
                             <value name="IF0">
-                              <block type="logic_compare" id="b228">
+                              <block type="logic_compare" id="b282">
                                 <field name="OP">LT</field>
                                 <value name="A">
-                                  <block type="variables_get" id="b226">
+                                  <block type="variables_get" id="b280">
                                     <field name="VAR" id="var_AccLoss">AccLoss</field>
                                   </block>
                                 </value>
                                 <value name="B">
-                                  <block type="math_number" id="b227">
+                                  <block type="math_number" id="b281">
                                     <field name="NUM">0</field>
                                   </block>
                                 </value>
                               </block>
                             </value>
                             <statement name="DO0">
-                              <block type="variables_set" id="b379">
+                              <block type="variables_set" id="b433">
                                 <field name="VAR" id="var_AccLoss">AccLoss</field>
                                 <value name="VALUE">
-                                  <block type="math_number" id="b229">
+                                  <block type="math_number" id="b283">
                                     <field name="NUM">0</field>
                                   </block>
                                 </value>
                               </block>
                             </statement>
                             <next>
-                              <block type="math_change" id="b378">
+                              <block type="math_change" id="b432">
                                 <field name="VAR" id="var_WinsInRec">WinsInRec</field>
                                 <value name="DELTA">
-                                  <block type="math_number" id="b230">
+                                  <block type="math_number" id="b284">
                                     <field name="NUM">1</field>
                                   </block>
                                 </value>
                                 <next>
-                                  <block type="variables_set" id="b377">
+                                  <block type="variables_set" id="b431">
                                     <field name="VAR" id="var_LossLevel">LossLevel</field>
                                     <value name="VALUE">
-                                      <block type="math_number" id="b231">
+                                      <block type="math_number" id="b285">
                                         <field name="NUM">0</field>
                                       </block>
                                     </value>
@@ -876,44 +979,44 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                   </block>
                 </statement>
                 <statement name="ELSE">
-                  <block type="variables_set" id="b387">
+                  <block type="variables_set" id="b441">
                     <field name="VAR" id="var_AccLoss">AccLoss</field>
                     <value name="VALUE">
-                      <block type="math_arithmetic" id="b234">
+                      <block type="math_arithmetic" id="b288">
                         <field name="OP">MINUS</field>
                         <value name="A">
-                          <block type="variables_get" id="b232">
+                          <block type="variables_get" id="b286">
                             <field name="VAR" id="var_AccLoss">AccLoss</field>
                           </block>
                         </value>
                         <value name="B">
-                          <block type="variables_get" id="b233">
+                          <block type="variables_get" id="b287">
                             <field name="VAR" id="var_LastProfit">LastProfit</field>
                           </block>
                         </value>
                       </block>
                     </value>
                     <next>
-                      <block type="math_change" id="b386">
+                      <block type="math_change" id="b440">
                         <field name="VAR" id="var_LossLevel">LossLevel</field>
                         <value name="DELTA">
-                          <block type="math_number" id="b235">
+                          <block type="math_number" id="b289">
                             <field name="NUM">1</field>
                           </block>
                         </value>
                         <next>
-                          <block type="variables_set" id="b385">
+                          <block type="variables_set" id="b439">
                             <field name="VAR" id="var_WinsInRec">WinsInRec</field>
                             <value name="VALUE">
-                              <block type="math_number" id="b236">
+                              <block type="math_number" id="b290">
                                 <field name="NUM">0</field>
                               </block>
                             </value>
                             <next>
-                              <block type="variables_set" id="b384">
+                              <block type="variables_set" id="b438">
                                 <field name="VAR" id="var_InRecovery">InRecovery</field>
                                 <value name="VALUE">
-                                  <block type="math_number" id="b237">
+                                  <block type="math_number" id="b291">
                                     <field name="NUM">1</field>
                                   </block>
                                 </value>
@@ -926,102 +1029,102 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                   </block>
                 </statement>
                 <next>
-                  <block type="controls_if" id="b376">
+                  <block type="controls_if" id="b430">
                     <value name="IF0">
-                      <block type="logic_compare" id="b240">
+                      <block type="logic_compare" id="b294">
                         <field name="OP">LTE</field>
                         <value name="A">
-                          <block type="variables_get" id="b238">
+                          <block type="variables_get" id="b292">
                             <field name="VAR" id="var_RatioRec">RatioRec</field>
                           </block>
                         </value>
                         <value name="B">
-                          <block type="math_number" id="b239">
+                          <block type="math_number" id="b293">
                             <field name="NUM">0.05</field>
                           </block>
                         </value>
                       </block>
                     </value>
                     <statement name="DO0">
-                      <block type="variables_set" id="b375">
+                      <block type="variables_set" id="b429">
                         <field name="VAR" id="var_RatioRec">RatioRec</field>
                         <value name="VALUE">
-                          <block type="math_number" id="b241">
+                          <block type="math_number" id="b295">
                             <field name="NUM">0.05</field>
                           </block>
                         </value>
                       </block>
                     </statement>
                     <next>
-                      <block type="controls_if" id="b374">
+                      <block type="controls_if" id="b428">
                         <mutation xmlns="http://www.w3.org/1999/xhtml" elseif="1" else="1"/>
                         <value name="IF0">
-                          <block type="logic_compare" id="b244">
+                          <block type="logic_compare" id="b298">
                             <field name="OP">LTE</field>
                             <value name="A">
-                              <block type="variables_get" id="b242">
+                              <block type="variables_get" id="b296">
                                 <field name="VAR" id="var_AccLoss">AccLoss</field>
                               </block>
                             </value>
                             <value name="B">
-                              <block type="math_number" id="b243">
+                              <block type="math_number" id="b297">
                                 <field name="NUM">0</field>
                               </block>
                             </value>
                           </block>
                         </value>
                         <value name="IF1">
-                          <block type="logic_compare" id="b252">
+                          <block type="logic_compare" id="b306">
                             <field name="OP">GTE</field>
                             <value name="A">
-                              <block type="variables_get" id="b250">
+                              <block type="variables_get" id="b304">
                                 <field name="VAR" id="var_LossLevel">LossLevel</field>
                               </block>
                             </value>
                             <value name="B">
-                              <block type="variables_get" id="b251">
+                              <block type="variables_get" id="b305">
                                 <field name="VAR" id="var_MAX_LOSSES_IN_A_ROW">MAX LOSSES IN A ROW</field>
                               </block>
                             </value>
                           </block>
                         </value>
                         <statement name="DO0">
-                          <block type="variables_set" id="b345">
+                          <block type="variables_set" id="b399">
                             <field name="VAR" id="var_AccLoss">AccLoss</field>
                             <value name="VALUE">
-                              <block type="math_number" id="b245">
+                              <block type="math_number" id="b299">
                                 <field name="NUM">0</field>
                               </block>
                             </value>
                             <next>
-                              <block type="variables_set" id="b344">
+                              <block type="variables_set" id="b398">
                                 <field name="VAR" id="var_LossLevel">LossLevel</field>
                                 <value name="VALUE">
-                                  <block type="math_number" id="b246">
+                                  <block type="math_number" id="b300">
                                     <field name="NUM">0</field>
                                   </block>
                                 </value>
                                 <next>
-                                  <block type="variables_set" id="b343">
+                                  <block type="variables_set" id="b397">
                                     <field name="VAR" id="var_WinsInRec">WinsInRec</field>
                                     <value name="VALUE">
-                                      <block type="math_number" id="b247">
+                                      <block type="math_number" id="b301">
                                         <field name="NUM">0</field>
                                       </block>
                                     </value>
                                     <next>
-                                      <block type="variables_set" id="b342">
+                                      <block type="variables_set" id="b396">
                                         <field name="VAR" id="var_Stake">Stake</field>
                                         <value name="VALUE">
-                                          <block type="variables_get" id="b248">
+                                          <block type="variables_get" id="b302">
                                             <field name="VAR" id="var_BASE_STAKE">BASE STAKE</field>
                                           </block>
                                         </value>
                                         <next>
-                                          <block type="variables_set" id="b341">
+                                          <block type="variables_set" id="b395">
                                             <field name="VAR" id="var_InRecovery">InRecovery</field>
                                             <value name="VALUE">
-                                              <block type="math_number" id="b249">
+                                              <block type="math_number" id="b303">
                                                 <field name="NUM">0</field>
                                               </block>
                                             </value>
@@ -1036,26 +1139,26 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                           </block>
                         </statement>
                         <statement name="DO1">
-                          <block type="text_join" id="b355">
+                          <block type="text_join" id="b409">
                             <field name="VARIABLE" id="var_Message">Message</field>
                             <statement name="STACK">
-                              <block type="text_statement" id="b354">
+                              <block type="text_statement" id="b408">
                                 <value name="TEXT">
-                                  <block type="text" id="b253">
+                                  <block type="text" id="b307">
                                     <field name="TEXT">Max losses in a row reached - loss of</field>
                                   </block>
                                 </value>
                                 <next>
-                                  <block type="text_statement" id="b353">
+                                  <block type="text_statement" id="b407">
                                     <value name="TEXT">
-                                      <block type="variables_get" id="b254">
+                                      <block type="variables_get" id="b308">
                                         <field name="VAR" id="var_AccLoss">AccLoss</field>
                                       </block>
                                     </value>
                                     <next>
-                                      <block type="text_statement" id="b352">
+                                      <block type="text_statement" id="b406">
                                         <value name="TEXT">
-                                          <block type="text" id="b255">
+                                          <block type="text" id="b309">
                                             <field name="TEXT">accepted, back to Under at base stake.</field>
                                           </block>
                                         </value>
@@ -1066,51 +1169,51 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                               </block>
                             </statement>
                             <next>
-                              <block type="notify" id="b351">
+                              <block type="notify" id="b405">
                                 <field name="NOTIFICATION_TYPE">warn</field>
                                 <field name="NOTIFICATION_SOUND">silent</field>
                                 <value name="MESSAGE">
-                                  <block type="variables_get" id="b256">
+                                  <block type="variables_get" id="b310">
                                     <field name="VAR" id="var_Message">Message</field>
                                   </block>
                                 </value>
                                 <next>
-                                  <block type="variables_set" id="b350">
+                                  <block type="variables_set" id="b404">
                                     <field name="VAR" id="var_AccLoss">AccLoss</field>
                                     <value name="VALUE">
-                                      <block type="math_number" id="b257">
+                                      <block type="math_number" id="b311">
                                         <field name="NUM">0</field>
                                       </block>
                                     </value>
                                     <next>
-                                      <block type="variables_set" id="b349">
+                                      <block type="variables_set" id="b403">
                                         <field name="VAR" id="var_LossLevel">LossLevel</field>
                                         <value name="VALUE">
-                                          <block type="math_number" id="b258">
+                                          <block type="math_number" id="b312">
                                             <field name="NUM">0</field>
                                           </block>
                                         </value>
                                         <next>
-                                          <block type="variables_set" id="b348">
+                                          <block type="variables_set" id="b402">
                                             <field name="VAR" id="var_WinsInRec">WinsInRec</field>
                                             <value name="VALUE">
-                                              <block type="math_number" id="b259">
+                                              <block type="math_number" id="b313">
                                                 <field name="NUM">0</field>
                                               </block>
                                             </value>
                                             <next>
-                                              <block type="variables_set" id="b347">
+                                              <block type="variables_set" id="b401">
                                                 <field name="VAR" id="var_Stake">Stake</field>
                                                 <value name="VALUE">
-                                                  <block type="variables_get" id="b260">
+                                                  <block type="variables_get" id="b314">
                                                     <field name="VAR" id="var_BASE_STAKE">BASE STAKE</field>
                                                   </block>
                                                 </value>
                                                 <next>
-                                                  <block type="variables_set" id="b346">
+                                                  <block type="variables_set" id="b400">
                                                     <field name="VAR" id="var_InRecovery">InRecovery</field>
                                                     <value name="VALUE">
-                                                      <block type="math_number" id="b261">
+                                                      <block type="math_number" id="b315">
                                                         <field name="NUM">0</field>
                                                       </block>
                                                     </value>
@@ -1129,90 +1232,90 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                           </block>
                         </statement>
                         <statement name="ELSE">
-                          <block type="variables_set" id="b373">
+                          <block type="variables_set" id="b427">
                             <field name="VAR" id="var_Parts">Parts</field>
                             <value name="VALUE">
-                              <block type="math_arithmetic" id="b264">
+                              <block type="math_arithmetic" id="b318">
                                 <field name="OP">MINUS</field>
                                 <value name="A">
-                                  <block type="variables_get" id="b262">
+                                  <block type="variables_get" id="b316">
                                     <field name="VAR" id="var_SPLIT_PARTS">SPLIT PARTS</field>
                                   </block>
                                 </value>
                                 <value name="B">
-                                  <block type="variables_get" id="b263">
+                                  <block type="variables_get" id="b317">
                                     <field name="VAR" id="var_WinsInRec">WinsInRec</field>
                                   </block>
                                 </value>
                               </block>
                             </value>
                             <next>
-                              <block type="controls_if" id="b372">
+                              <block type="controls_if" id="b426">
                                 <value name="IF0">
-                                  <block type="logic_compare" id="b267">
+                                  <block type="logic_compare" id="b321">
                                     <field name="OP">LT</field>
                                     <value name="A">
-                                      <block type="variables_get" id="b265">
+                                      <block type="variables_get" id="b319">
                                         <field name="VAR" id="var_Parts">Parts</field>
                                       </block>
                                     </value>
                                     <value name="B">
-                                      <block type="math_number" id="b266">
+                                      <block type="math_number" id="b320">
                                         <field name="NUM">1</field>
                                       </block>
                                     </value>
                                   </block>
                                 </value>
                                 <statement name="DO0">
-                                  <block type="variables_set" id="b371">
+                                  <block type="variables_set" id="b425">
                                     <field name="VAR" id="var_Parts">Parts</field>
                                     <value name="VALUE">
-                                      <block type="math_number" id="b268">
+                                      <block type="math_number" id="b322">
                                         <field name="NUM">1</field>
                                       </block>
                                     </value>
                                   </block>
                                 </statement>
                                 <next>
-                                  <block type="variables_set" id="b370">
+                                  <block type="variables_set" id="b424">
                                     <field name="VAR" id="var_Stake">Stake</field>
                                     <value name="VALUE">
-                                      <block type="math_arithmetic" id="b280">
+                                      <block type="math_arithmetic" id="b334">
                                         <field name="OP">DIVIDE</field>
                                         <value name="A">
-                                          <block type="math_round" id="b278">
+                                          <block type="math_round" id="b332">
                                             <field name="OP">ROUND</field>
                                             <value name="NUM">
-                                              <block type="math_arithmetic" id="b277">
+                                              <block type="math_arithmetic" id="b331">
                                                 <field name="OP">MULTIPLY</field>
                                                 <value name="A">
-                                                  <block type="math_arithmetic" id="b275">
+                                                  <block type="math_arithmetic" id="b329">
                                                     <field name="OP">ADD</field>
                                                     <value name="A">
-                                                      <block type="variables_get" id="b269">
+                                                      <block type="variables_get" id="b323">
                                                         <field name="VAR" id="var_BASE_STAKE">BASE STAKE</field>
                                                       </block>
                                                     </value>
                                                     <value name="B">
-                                                      <block type="math_arithmetic" id="b274">
+                                                      <block type="math_arithmetic" id="b328">
                                                         <field name="OP">DIVIDE</field>
                                                         <value name="A">
-                                                          <block type="math_arithmetic" id="b272">
+                                                          <block type="math_arithmetic" id="b326">
                                                             <field name="OP">DIVIDE</field>
                                                             <value name="A">
-                                                            <block type="variables_get" id="b270">
+                                                            <block type="variables_get" id="b324">
                                                             <field name="VAR" id="var_AccLoss">AccLoss</field>
                                                             </block>
                                                             </value>
                                                             <value name="B">
-                                                            <block type="variables_get" id="b271">
+                                                            <block type="variables_get" id="b325">
                                                             <field name="VAR" id="var_Parts">Parts</field>
                                                             </block>
                                                             </value>
                                                           </block>
                                                         </value>
                                                         <value name="B">
-                                                          <block type="variables_get" id="b273">
+                                                          <block type="variables_get" id="b327">
                                                             <field name="VAR" id="var_RatioRec">RatioRec</field>
                                                           </block>
                                                         </value>
@@ -1221,7 +1324,7 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                                                   </block>
                                                 </value>
                                                 <value name="B">
-                                                  <block type="math_number" id="b276">
+                                                  <block type="math_number" id="b330">
                                                     <field name="NUM">100</field>
                                                   </block>
                                                 </value>
@@ -1230,122 +1333,122 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                                           </block>
                                         </value>
                                         <value name="B">
-                                          <block type="math_number" id="b279">
+                                          <block type="math_number" id="b333">
                                             <field name="NUM">100</field>
                                           </block>
                                         </value>
                                       </block>
                                     </value>
                                     <next>
-                                      <block type="controls_if" id="b369">
+                                      <block type="controls_if" id="b423">
                                         <value name="IF0">
-                                          <block type="logic_compare" id="b283">
+                                          <block type="logic_compare" id="b337">
                                             <field name="OP">LT</field>
                                             <value name="A">
-                                              <block type="variables_get" id="b281">
+                                              <block type="variables_get" id="b335">
                                                 <field name="VAR" id="var_Stake">Stake</field>
                                               </block>
                                             </value>
                                             <value name="B">
-                                              <block type="variables_get" id="b282">
+                                              <block type="variables_get" id="b336">
                                                 <field name="VAR" id="var_BASE_STAKE">BASE STAKE</field>
                                               </block>
                                             </value>
                                           </block>
                                         </value>
                                         <statement name="DO0">
-                                          <block type="variables_set" id="b368">
+                                          <block type="variables_set" id="b422">
                                             <field name="VAR" id="var_Stake">Stake</field>
                                             <value name="VALUE">
-                                              <block type="variables_get" id="b284">
+                                              <block type="variables_get" id="b338">
                                                 <field name="VAR" id="var_BASE_STAKE">BASE STAKE</field>
                                               </block>
                                             </value>
                                           </block>
                                         </statement>
                                         <next>
-                                          <block type="controls_if" id="b367">
+                                          <block type="controls_if" id="b421">
                                             <value name="IF0">
-                                              <block type="logic_compare" id="b287">
+                                              <block type="logic_compare" id="b341">
                                                 <field name="OP">GT</field>
                                                 <value name="A">
-                                                  <block type="variables_get" id="b285">
+                                                  <block type="variables_get" id="b339">
                                                     <field name="VAR" id="var_Stake">Stake</field>
                                                   </block>
                                                 </value>
                                                 <value name="B">
-                                                  <block type="variables_get" id="b286">
+                                                  <block type="variables_get" id="b340">
                                                     <field name="VAR" id="var_MaxStake">MaxStake</field>
                                                   </block>
                                                 </value>
                                               </block>
                                             </value>
                                             <statement name="DO0">
-                                              <block type="variables_set" id="b366">
+                                              <block type="variables_set" id="b420">
                                                 <field name="VAR" id="var_Stake">Stake</field>
                                                 <value name="VALUE">
-                                                  <block type="variables_get" id="b288">
+                                                  <block type="variables_get" id="b342">
                                                     <field name="VAR" id="var_MaxStake">MaxStake</field>
                                                   </block>
                                                 </value>
                                               </block>
                                             </statement>
                                             <next>
-                                              <block type="text_join" id="b365">
+                                              <block type="text_join" id="b419">
                                                 <field name="VARIABLE" id="var_Message">Message</field>
                                                 <statement name="STACK">
-                                                  <block type="text_statement" id="b364">
+                                                  <block type="text_statement" id="b418">
                                                     <value name="TEXT">
-                                                      <block type="text" id="b289">
+                                                      <block type="text" id="b343">
                                                         <field name="TEXT">Recovery on</field>
                                                       </block>
                                                     </value>
                                                     <next>
-                                                      <block type="text_statement" id="b363">
+                                                      <block type="text_statement" id="b417">
                                                         <value name="TEXT">
-                                                          <block type="variables_get" id="b290">
+                                                          <block type="variables_get" id="b344">
                                                             <field name="VAR" id="var_RecoveryType">RecoveryType</field>
                                                           </block>
                                                         </value>
                                                         <next>
-                                                          <block type="text_statement" id="b362">
+                                                          <block type="text_statement" id="b416">
                                                             <value name="TEXT">
-                                                            <block type="text" id="b291">
+                                                            <block type="text" id="b345">
                                                             <field name="TEXT">| stake:</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b361">
+                                                            <block type="text_statement" id="b415">
                                                             <value name="TEXT">
-                                                            <block type="variables_get" id="b292">
+                                                            <block type="variables_get" id="b346">
                                                             <field name="VAR" id="var_Stake">Stake</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b360">
+                                                            <block type="text_statement" id="b414">
                                                             <value name="TEXT">
-                                                            <block type="text" id="b293">
+                                                            <block type="text" id="b347">
                                                             <field name="TEXT">| loss to recover:</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b359">
+                                                            <block type="text_statement" id="b413">
                                                             <value name="TEXT">
-                                                            <block type="variables_get" id="b294">
+                                                            <block type="variables_get" id="b348">
                                                             <field name="VAR" id="var_AccLoss">AccLoss</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b358">
+                                                            <block type="text_statement" id="b412">
                                                             <value name="TEXT">
-                                                            <block type="text" id="b295">
+                                                            <block type="text" id="b349">
                                                             <field name="TEXT">| losses in a row:</field>
                                                             </block>
                                                             </value>
                                                             <next>
-                                                            <block type="text_statement" id="b357">
+                                                            <block type="text_statement" id="b411">
                                                             <value name="TEXT">
-                                                            <block type="variables_get" id="b296">
+                                                            <block type="variables_get" id="b350">
                                                             <field name="VAR" id="var_LossLevel">LossLevel</field>
                                                             </block>
                                                             </value>
@@ -1366,11 +1469,11 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                                                   </block>
                                                 </statement>
                                                 <next>
-                                                  <block type="notify" id="b356">
+                                                  <block type="notify" id="b410">
                                                     <field name="NOTIFICATION_TYPE">info</field>
                                                     <field name="NOTIFICATION_SOUND">silent</field>
                                                     <value name="MESSAGE">
-                                                      <block type="variables_get" id="b297">
+                                                      <block type="variables_get" id="b351">
                                                         <field name="VAR" id="var_Message">Message</field>
                                                       </block>
                                                     </value>
@@ -1389,36 +1492,36 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                           </block>
                         </statement>
                         <next>
-                          <block type="controls_if" id="b340">
+                          <block type="controls_if" id="b394">
                             <mutation xmlns="http://www.w3.org/1999/xhtml" elseif="2" else="1"/>
                             <value name="IF0">
-                              <block type="logic_compare" id="b300">
+                              <block type="logic_compare" id="b354">
                                 <field name="OP">GTE</field>
                                 <value name="A">
-                                  <block type="variables_get" id="b298">
+                                  <block type="variables_get" id="b352">
                                     <field name="VAR" id="var_TotalProfit">TotalProfit</field>
                                   </block>
                                 </value>
                                 <value name="B">
-                                  <block type="variables_get" id="b299">
+                                  <block type="variables_get" id="b353">
                                     <field name="VAR" id="var_TAKE_PROFIT">TAKE PROFIT</field>
                                   </block>
                                 </value>
                               </block>
                             </value>
                             <value name="IF1">
-                              <block type="logic_compare" id="b308">
+                              <block type="logic_compare" id="b362">
                                 <field name="OP">LTE</field>
                                 <value name="A">
-                                  <block type="variables_get" id="b305">
+                                  <block type="variables_get" id="b359">
                                     <field name="VAR" id="var_TotalProfit">TotalProfit</field>
                                   </block>
                                 </value>
                                 <value name="B">
-                                  <block type="math_single" id="b307">
+                                  <block type="math_single" id="b361">
                                     <field name="OP">NEG</field>
                                     <value name="NUM">
-                                      <block type="variables_get" id="b306">
+                                      <block type="variables_get" id="b360">
                                         <field name="VAR" id="var_STOP_LOSS">STOP LOSS</field>
                                       </block>
                                     </value>
@@ -1427,28 +1530,28 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                               </block>
                             </value>
                             <value name="IF2">
-                              <block type="logic_compare" id="b317">
+                              <block type="logic_compare" id="b371">
                                 <field name="OP">LT</field>
                                 <value name="A">
-                                  <block type="math_arithmetic" id="b314">
+                                  <block type="math_arithmetic" id="b368">
                                     <field name="OP">MINUS</field>
                                     <value name="A">
-                                      <block type="variables_get" id="b312">
+                                      <block type="variables_get" id="b366">
                                         <field name="VAR" id="var_TotalProfit">TotalProfit</field>
                                       </block>
                                     </value>
                                     <value name="B">
-                                      <block type="variables_get" id="b313">
+                                      <block type="variables_get" id="b367">
                                         <field name="VAR" id="var_Stake">Stake</field>
                                       </block>
                                     </value>
                                   </block>
                                 </value>
                                 <value name="B">
-                                  <block type="math_single" id="b316">
+                                  <block type="math_single" id="b370">
                                     <field name="OP">NEG</field>
                                     <value name="NUM">
-                                      <block type="variables_get" id="b315">
+                                      <block type="variables_get" id="b369">
                                         <field name="VAR" id="var_STOP_LOSS">STOP LOSS</field>
                                       </block>
                                     </value>
@@ -1457,26 +1560,26 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                               </block>
                             </value>
                             <statement name="DO0">
-                              <block type="text_join" id="b328">
+                              <block type="text_join" id="b382">
                                 <field name="VARIABLE" id="var_Message">Message</field>
                                 <statement name="STACK">
-                                  <block type="text_statement" id="b327">
+                                  <block type="text_statement" id="b381">
                                     <value name="TEXT">
-                                      <block type="text" id="b301">
+                                      <block type="text" id="b355">
                                         <field name="TEXT">Congratulations! Target profit reached. Total profit:</field>
                                       </block>
                                     </value>
                                     <next>
-                                      <block type="text_statement" id="b326">
+                                      <block type="text_statement" id="b380">
                                         <value name="TEXT">
-                                          <block type="variables_get" id="b302">
+                                          <block type="variables_get" id="b356">
                                             <field name="VAR" id="var_TotalProfit">TotalProfit</field>
                                           </block>
                                         </value>
                                         <next>
-                                          <block type="text_statement" id="b325">
+                                          <block type="text_statement" id="b379">
                                             <value name="TEXT">
-                                              <block type="text" id="b303">
+                                              <block type="text" id="b357">
                                                 <field name="TEXT">- well done, the bot has stopped.</field>
                                               </block>
                                             </value>
@@ -1487,11 +1590,11 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                                   </block>
                                 </statement>
                                 <next>
-                                  <block type="notify" id="b324">
+                                  <block type="notify" id="b378">
                                     <field name="NOTIFICATION_TYPE">success</field>
                                     <field name="NOTIFICATION_SOUND">earned-money</field>
                                     <value name="MESSAGE">
-                                      <block type="variables_get" id="b304">
+                                      <block type="variables_get" id="b358">
                                         <field name="VAR" id="var_Message">Message</field>
                                       </block>
                                     </value>
@@ -1500,19 +1603,19 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                               </block>
                             </statement>
                             <statement name="DO1">
-                              <block type="text_join" id="b332">
+                              <block type="text_join" id="b386">
                                 <field name="VARIABLE" id="var_Message">Message</field>
                                 <statement name="STACK">
-                                  <block type="text_statement" id="b331">
+                                  <block type="text_statement" id="b385">
                                     <value name="TEXT">
-                                      <block type="text" id="b309">
+                                      <block type="text" id="b363">
                                         <field name="TEXT">Stop loss reached - bot stopped. Total profit:</field>
                                       </block>
                                     </value>
                                     <next>
-                                      <block type="text_statement" id="b330">
+                                      <block type="text_statement" id="b384">
                                         <value name="TEXT">
-                                          <block type="variables_get" id="b310">
+                                          <block type="variables_get" id="b364">
                                             <field name="VAR" id="var_TotalProfit">TotalProfit</field>
                                           </block>
                                         </value>
@@ -1521,11 +1624,11 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                                   </block>
                                 </statement>
                                 <next>
-                                  <block type="notify" id="b329">
+                                  <block type="notify" id="b383">
                                     <field name="NOTIFICATION_TYPE">warn</field>
                                     <field name="NOTIFICATION_SOUND">silent</field>
                                     <value name="MESSAGE">
-                                      <block type="variables_get" id="b311">
+                                      <block type="variables_get" id="b365">
                                         <field name="VAR" id="var_Message">Message</field>
                                       </block>
                                     </value>
@@ -1534,33 +1637,33 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                               </block>
                             </statement>
                             <statement name="DO2">
-                              <block type="text_join" id="b338">
+                              <block type="text_join" id="b392">
                                 <field name="VARIABLE" id="var_Message">Message</field>
                                 <statement name="STACK">
-                                  <block type="text_statement" id="b337">
+                                  <block type="text_statement" id="b391">
                                     <value name="TEXT">
-                                      <block type="text" id="b318">
+                                      <block type="text" id="b372">
                                         <field name="TEXT">Next stake</field>
                                       </block>
                                     </value>
                                     <next>
-                                      <block type="text_statement" id="b336">
+                                      <block type="text_statement" id="b390">
                                         <value name="TEXT">
-                                          <block type="variables_get" id="b319">
+                                          <block type="variables_get" id="b373">
                                             <field name="VAR" id="var_Stake">Stake</field>
                                           </block>
                                         </value>
                                         <next>
-                                          <block type="text_statement" id="b335">
+                                          <block type="text_statement" id="b389">
                                             <value name="TEXT">
-                                              <block type="text" id="b320">
+                                              <block type="text" id="b374">
                                                 <field name="TEXT">could pass the stop loss - bot stopped. Total profit:</field>
                                               </block>
                                             </value>
                                             <next>
-                                              <block type="text_statement" id="b334">
+                                              <block type="text_statement" id="b388">
                                                 <value name="TEXT">
-                                                  <block type="variables_get" id="b321">
+                                                  <block type="variables_get" id="b375">
                                                     <field name="VAR" id="var_TotalProfit">TotalProfit</field>
                                                   </block>
                                                 </value>
@@ -1573,11 +1676,11 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                                   </block>
                                 </statement>
                                 <next>
-                                  <block type="notify" id="b333">
+                                  <block type="notify" id="b387">
                                     <field name="NOTIFICATION_TYPE">warn</field>
                                     <field name="NOTIFICATION_SOUND">silent</field>
                                     <value name="MESSAGE">
-                                      <block type="variables_get" id="b322">
+                                      <block type="variables_get" id="b376">
                                         <field name="VAR" id="var_Message">Message</field>
                                       </block>
                                     </value>
@@ -1586,7 +1689,7 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                               </block>
                             </statement>
                             <statement name="ELSE">
-                              <block type="trade_again" id="b339"/>
+                              <block type="trade_again" id="b393"/>
                             </statement>
                           </block>
                         </next>
@@ -1601,278 +1704,450 @@ BASE STAKE: the stake of every normal Under trade.</comment>
       </block>
     </statement>
   </block>
-  <block type="before_purchase" id="b213" deletable="false" x="900" y="110">
+  <block type="before_purchase" id="b267" deletable="false" x="900" y="110">
     <statement name="BEFOREPURCHASE_STACK">
-      <block type="controls_if" id="b212">
+      <block type="controls_if" id="b266">
         <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"/>
         <value name="IF0">
-          <block type="logic_compare" id="b180">
+          <block type="logic_compare" id="b224">
             <field name="OP">EQ</field>
             <value name="A">
-              <block type="variables_get" id="b178">
+              <block type="variables_get" id="b222">
                 <field name="VAR" id="var_InRecovery">InRecovery</field>
               </block>
             </value>
             <value name="B">
-              <block type="math_number" id="b179">
+              <block type="math_number" id="b223">
                 <field name="NUM">0</field>
               </block>
             </value>
           </block>
         </value>
         <statement name="DO0">
-          <block type="purchase" id="b187">
+          <block type="purchase" id="b231">
             <field name="PURCHASE_LIST">DIGITUNDER</field>
           </block>
         </statement>
         <statement name="ELSE">
-          <block type="controls_if" id="b211">
+          <block type="controls_if" id="b265">
             <value name="IF0">
-              <block type="logic_compare" id="b183">
+              <block type="logic_compare" id="b227">
                 <field name="OP">GT</field>
                 <value name="A">
-                  <block type="variables_get" id="b181">
+                  <block type="variables_get" id="b225">
                     <field name="VAR" id="var_AutoMode">AutoMode</field>
                   </block>
                 </value>
                 <value name="B">
-                  <block type="math_number" id="b182">
+                  <block type="math_number" id="b226">
                     <field name="NUM">0</field>
                   </block>
                 </value>
               </block>
             </value>
             <statement name="DO0">
-              <block type="variables_set" id="b210">
-                <field name="VAR" id="var_OddPct">OddPct</field>
+              <block type="variables_set" id="b264">
+                <field name="VAR" id="var_Digits">Digits</field>
                 <value name="VALUE">
-                  <block type="even_odd_percent" id="b145">
-                    <field name="TYPE">ODD</field>
-                    <field name="N">50</field>
-                    <field name="LBL">DIGITS</field>
-                  </block>
+                  <block type="lastDigitList" id="b165"/>
                 </value>
                 <next>
-                  <block type="variables_set" id="b209">
-                    <field name="VAR" id="var_Lean">Lean</field>
+                  <block type="variables_set" id="b263">
+                    <field name="VAR" id="var_WinLen">WinLen</field>
                     <value name="VALUE">
-                      <block type="text" id="b146">
-                        <field name="TEXT">TIE</field>
+                      <block type="variables_get" id="b166">
+                        <field name="VAR" id="var_AutoWindow">AutoWindow</field>
                       </block>
                     </value>
                     <next>
-                      <block type="controls_if" id="b208">
-                        <mutation xmlns="http://www.w3.org/1999/xhtml" elseif="1"/>
+                      <block type="controls_if" id="b262">
                         <value name="IF0">
-                          <block type="logic_compare" id="b149">
+                          <block type="logic_compare" id="b170">
                             <field name="OP">GT</field>
                             <value name="A">
-                              <block type="variables_get" id="b147">
-                                <field name="VAR" id="var_OddPct">OddPct</field>
+                              <block type="variables_get" id="b167">
+                                <field name="VAR" id="var_WinLen">WinLen</field>
                               </block>
                             </value>
                             <value name="B">
-                              <block type="math_number" id="b148">
-                                <field name="NUM">50</field>
-                              </block>
-                            </value>
-                          </block>
-                        </value>
-                        <value name="IF1">
-                          <block type="logic_compare" id="b153">
-                            <field name="OP">LT</field>
-                            <value name="A">
-                              <block type="variables_get" id="b151">
-                                <field name="VAR" id="var_OddPct">OddPct</field>
-                              </block>
-                            </value>
-                            <value name="B">
-                              <block type="math_number" id="b152">
-                                <field name="NUM">50</field>
+                              <block type="lists_length" id="b169">
+                                <value name="VALUE">
+                                  <block type="variables_get" id="b168">
+                                    <field name="VAR" id="var_Digits">Digits</field>
+                                  </block>
+                                </value>
                               </block>
                             </value>
                           </block>
                         </value>
                         <statement name="DO0">
-                          <block type="variables_set" id="b206">
-                            <field name="VAR" id="var_Lean">Lean</field>
+                          <block type="variables_set" id="b261">
+                            <field name="VAR" id="var_WinLen">WinLen</field>
                             <value name="VALUE">
-                              <block type="text" id="b150">
-                                <field name="TEXT">ODD</field>
-                              </block>
-                            </value>
-                          </block>
-                        </statement>
-                        <statement name="DO1">
-                          <block type="variables_set" id="b207">
-                            <field name="VAR" id="var_Lean">Lean</field>
-                            <value name="VALUE">
-                              <block type="text" id="b154">
-                                <field name="TEXT">EVEN</field>
+                              <block type="lists_length" id="b172">
+                                <value name="VALUE">
+                                  <block type="variables_get" id="b171">
+                                    <field name="VAR" id="var_Digits">Digits</field>
+                                  </block>
+                                </value>
                               </block>
                             </value>
                           </block>
                         </statement>
                         <next>
-                          <block type="controls_if" id="b205">
-                            <mutation xmlns="http://www.w3.org/1999/xhtml" elseif="1"/>
-                            <value name="IF0">
-                              <block type="logic_compare" id="b157">
-                                <field name="OP">EQ</field>
-                                <value name="A">
-                                  <block type="variables_get" id="b155">
-                                    <field name="VAR" id="var_Lean">Lean</field>
-                                  </block>
-                                </value>
-                                <value name="B">
-                                  <block type="text" id="b156">
-                                    <field name="TEXT">ODD</field>
-                                  </block>
-                                </value>
+                          <block type="variables_set" id="b260">
+                            <field name="VAR" id="var_OddCount">OddCount</field>
+                            <value name="VALUE">
+                              <block type="math_number" id="b173">
+                                <field name="NUM">0</field>
                               </block>
                             </value>
-                            <value name="IF1">
-                              <block type="logic_compare" id="b165">
-                                <field name="OP">EQ</field>
-                                <value name="A">
-                                  <block type="variables_get" id="b163">
-                                    <field name="VAR" id="var_Lean">Lean</field>
-                                  </block>
-                                </value>
-                                <value name="B">
-                                  <block type="text" id="b164">
-                                    <field name="TEXT">EVEN</field>
-                                  </block>
-                                </value>
-                              </block>
-                            </value>
-                            <statement name="DO0">
-                              <block type="controls_if" id="b201">
-                                <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"/>
-                                <value name="IF0">
-                                  <block type="logic_compare" id="b160">
-                                    <field name="OP">EQ</field>
-                                    <value name="A">
-                                      <block type="variables_get" id="b158">
-                                        <field name="VAR" id="var_AutoMode">AutoMode</field>
-                                      </block>
-                                    </value>
-                                    <value name="B">
-                                      <block type="math_number" id="b159">
-                                        <field name="NUM">1</field>
-                                      </block>
-                                    </value>
-                                  </block>
-                                </value>
-                                <statement name="DO0">
-                                  <block type="variables_set" id="b199">
-                                    <field name="VAR" id="var_LastPick">LastPick</field>
-                                    <value name="VALUE">
-                                      <block type="text" id="b161">
-                                        <field name="TEXT">ODD</field>
-                                      </block>
-                                    </value>
-                                  </block>
-                                </statement>
-                                <statement name="ELSE">
-                                  <block type="variables_set" id="b200">
-                                    <field name="VAR" id="var_LastPick">LastPick</field>
-                                    <value name="VALUE">
-                                      <block type="text" id="b162">
-                                        <field name="TEXT">EVEN</field>
-                                      </block>
-                                    </value>
-                                  </block>
-                                </statement>
-                              </block>
-                            </statement>
-                            <statement name="DO1">
-                              <block type="controls_if" id="b204">
-                                <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"/>
-                                <value name="IF0">
-                                  <block type="logic_compare" id="b168">
-                                    <field name="OP">EQ</field>
-                                    <value name="A">
-                                      <block type="variables_get" id="b166">
-                                        <field name="VAR" id="var_AutoMode">AutoMode</field>
-                                      </block>
-                                    </value>
-                                    <value name="B">
-                                      <block type="math_number" id="b167">
-                                        <field name="NUM">1</field>
-                                      </block>
-                                    </value>
-                                  </block>
-                                </value>
-                                <statement name="DO0">
-                                  <block type="variables_set" id="b202">
-                                    <field name="VAR" id="var_LastPick">LastPick</field>
-                                    <value name="VALUE">
-                                      <block type="text" id="b169">
-                                        <field name="TEXT">EVEN</field>
-                                      </block>
-                                    </value>
-                                  </block>
-                                </statement>
-                                <statement name="ELSE">
-                                  <block type="variables_set" id="b203">
-                                    <field name="VAR" id="var_LastPick">LastPick</field>
-                                    <value name="VALUE">
-                                      <block type="text" id="b170">
-                                        <field name="TEXT">ODD</field>
-                                      </block>
-                                    </value>
-                                  </block>
-                                </statement>
-                              </block>
-                            </statement>
                             <next>
-                              <block type="text_join" id="b198">
-                                <field name="VARIABLE" id="var_Message">Message</field>
-                                <statement name="STACK">
-                                  <block type="text_statement" id="b197">
-                                    <value name="TEXT">
-                                      <block type="text" id="b171">
-                                        <field name="TEXT">Recovery choice:</field>
+                              <block type="controls_for" id="b256">
+                                <field name="VAR" id="var_AutoIdx">AutoIdx</field>
+                                <value name="FROM">
+                                  <block type="math_number" id="b174">
+                                    <field name="NUM">1</field>
+                                  </block>
+                                </value>
+                                <value name="TO">
+                                  <block type="variables_get" id="b175">
+                                    <field name="VAR" id="var_WinLen">WinLen</field>
+                                  </block>
+                                </value>
+                                <value name="BY">
+                                  <block type="math_number" id="b257">
+                                    <field name="NUM">1</field>
+                                  </block>
+                                </value>
+                                <statement name="DO">
+                                  <block type="controls_if" id="b259">
+                                    <value name="IF0">
+                                      <block type="logic_compare" id="b182">
+                                        <field name="OP">EQ</field>
+                                        <value name="A">
+                                          <block type="math_modulo" id="b180">
+                                            <value name="DIVIDEND">
+                                              <block type="lists_getIndex" id="b178">
+                                                <mutation xmlns="http://www.w3.org/1999/xhtml" statement="false" at="true"/>
+                                                <field name="MODE">GET</field>
+                                                <field name="WHERE">FROM_END</field>
+                                                <value name="VALUE">
+                                                  <block type="variables_get" id="b176">
+                                                    <field name="VAR" id="var_Digits">Digits</field>
+                                                  </block>
+                                                </value>
+                                                <value name="AT">
+                                                  <block type="variables_get" id="b177">
+                                                    <field name="VAR" id="var_AutoIdx">AutoIdx</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <value name="DIVISOR">
+                                              <block type="math_number" id="b179">
+                                                <field name="NUM">2</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <value name="B">
+                                          <block type="math_number" id="b181">
+                                            <field name="NUM">1</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                    <statement name="DO0">
+                                      <block type="math_change" id="b258">
+                                        <field name="VAR" id="var_OddCount">OddCount</field>
+                                        <value name="DELTA">
+                                          <block type="math_number" id="b183">
+                                            <field name="NUM">1</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </statement>
+                                  </block>
+                                </statement>
+                                <next>
+                                  <block type="variables_set" id="b255">
+                                    <field name="VAR" id="var_Lean">Lean</field>
+                                    <value name="VALUE">
+                                      <block type="text" id="b184">
+                                        <field name="TEXT">TIE</field>
                                       </block>
                                     </value>
                                     <next>
-                                      <block type="text_statement" id="b196">
-                                        <value name="TEXT">
-                                          <block type="variables_get" id="b172">
-                                            <field name="VAR" id="var_LastPick">LastPick</field>
-                                          </block>
-                                        </value>
-                                        <next>
-                                          <block type="text_statement" id="b195">
-                                            <value name="TEXT">
-                                              <block type="text" id="b173">
-                                                <field name="TEXT">| odd % of last 50 digits:</field>
-                                              </block>
-                                            </value>
-                                            <next>
-                                              <block type="text_statement" id="b194">
-                                                <value name="TEXT">
-                                                  <block type="variables_get" id="b174">
-                                                    <field name="VAR" id="var_OddPct">OddPct</field>
+                                      <block type="controls_if" id="b254">
+                                        <mutation xmlns="http://www.w3.org/1999/xhtml" elseif="1"/>
+                                        <value name="IF0">
+                                          <block type="logic_compare" id="b189">
+                                            <field name="OP">GT</field>
+                                            <value name="A">
+                                              <block type="math_arithmetic" id="b187">
+                                                <field name="OP">MULTIPLY</field>
+                                                <value name="A">
+                                                  <block type="variables_get" id="b185">
+                                                    <field name="VAR" id="var_OddCount">OddCount</field>
                                                   </block>
                                                 </value>
-                                                <next>
-                                                  <block type="text_statement" id="b193">
+                                                <value name="B">
+                                                  <block type="math_number" id="b186">
+                                                    <field name="NUM">2</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <value name="B">
+                                              <block type="variables_get" id="b188">
+                                                <field name="VAR" id="var_WinLen">WinLen</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <value name="IF1">
+                                          <block type="logic_compare" id="b195">
+                                            <field name="OP">LT</field>
+                                            <value name="A">
+                                              <block type="math_arithmetic" id="b193">
+                                                <field name="OP">MULTIPLY</field>
+                                                <value name="A">
+                                                  <block type="variables_get" id="b191">
+                                                    <field name="VAR" id="var_OddCount">OddCount</field>
+                                                  </block>
+                                                </value>
+                                                <value name="B">
+                                                  <block type="math_number" id="b192">
+                                                    <field name="NUM">2</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <value name="B">
+                                              <block type="variables_get" id="b194">
+                                                <field name="VAR" id="var_WinLen">WinLen</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <statement name="DO0">
+                                          <block type="variables_set" id="b252">
+                                            <field name="VAR" id="var_Lean">Lean</field>
+                                            <value name="VALUE">
+                                              <block type="text" id="b190">
+                                                <field name="TEXT">ODD</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </statement>
+                                        <statement name="DO1">
+                                          <block type="variables_set" id="b253">
+                                            <field name="VAR" id="var_Lean">Lean</field>
+                                            <value name="VALUE">
+                                              <block type="text" id="b196">
+                                                <field name="TEXT">EVEN</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </statement>
+                                        <next>
+                                          <block type="controls_if" id="b251">
+                                            <mutation xmlns="http://www.w3.org/1999/xhtml" elseif="1"/>
+                                            <value name="IF0">
+                                              <block type="logic_compare" id="b199">
+                                                <field name="OP">EQ</field>
+                                                <value name="A">
+                                                  <block type="variables_get" id="b197">
+                                                    <field name="VAR" id="var_Lean">Lean</field>
+                                                  </block>
+                                                </value>
+                                                <value name="B">
+                                                  <block type="text" id="b198">
+                                                    <field name="TEXT">ODD</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <value name="IF1">
+                                              <block type="logic_compare" id="b207">
+                                                <field name="OP">EQ</field>
+                                                <value name="A">
+                                                  <block type="variables_get" id="b205">
+                                                    <field name="VAR" id="var_Lean">Lean</field>
+                                                  </block>
+                                                </value>
+                                                <value name="B">
+                                                  <block type="text" id="b206">
+                                                    <field name="TEXT">EVEN</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <statement name="DO0">
+                                              <block type="controls_if" id="b247">
+                                                <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"/>
+                                                <value name="IF0">
+                                                  <block type="logic_compare" id="b202">
+                                                    <field name="OP">EQ</field>
+                                                    <value name="A">
+                                                      <block type="variables_get" id="b200">
+                                                        <field name="VAR" id="var_AutoMode">AutoMode</field>
+                                                      </block>
+                                                    </value>
+                                                    <value name="B">
+                                                      <block type="math_number" id="b201">
+                                                        <field name="NUM">1</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </value>
+                                                <statement name="DO0">
+                                                  <block type="variables_set" id="b245">
+                                                    <field name="VAR" id="var_LastPick">LastPick</field>
+                                                    <value name="VALUE">
+                                                      <block type="text" id="b203">
+                                                        <field name="TEXT">ODD</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </statement>
+                                                <statement name="ELSE">
+                                                  <block type="variables_set" id="b246">
+                                                    <field name="VAR" id="var_LastPick">LastPick</field>
+                                                    <value name="VALUE">
+                                                      <block type="text" id="b204">
+                                                        <field name="TEXT">EVEN</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </statement>
+                                              </block>
+                                            </statement>
+                                            <statement name="DO1">
+                                              <block type="controls_if" id="b250">
+                                                <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"/>
+                                                <value name="IF0">
+                                                  <block type="logic_compare" id="b210">
+                                                    <field name="OP">EQ</field>
+                                                    <value name="A">
+                                                      <block type="variables_get" id="b208">
+                                                        <field name="VAR" id="var_AutoMode">AutoMode</field>
+                                                      </block>
+                                                    </value>
+                                                    <value name="B">
+                                                      <block type="math_number" id="b209">
+                                                        <field name="NUM">1</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </value>
+                                                <statement name="DO0">
+                                                  <block type="variables_set" id="b248">
+                                                    <field name="VAR" id="var_LastPick">LastPick</field>
+                                                    <value name="VALUE">
+                                                      <block type="text" id="b211">
+                                                        <field name="TEXT">EVEN</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </statement>
+                                                <statement name="ELSE">
+                                                  <block type="variables_set" id="b249">
+                                                    <field name="VAR" id="var_LastPick">LastPick</field>
+                                                    <value name="VALUE">
+                                                      <block type="text" id="b212">
+                                                        <field name="TEXT">ODD</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </statement>
+                                              </block>
+                                            </statement>
+                                            <next>
+                                              <block type="text_join" id="b244">
+                                                <field name="VARIABLE" id="var_Message">Message</field>
+                                                <statement name="STACK">
+                                                  <block type="text_statement" id="b243">
                                                     <value name="TEXT">
-                                                      <block type="text" id="b175">
-                                                        <field name="TEXT">|</field>
+                                                      <block type="text" id="b213">
+                                                        <field name="TEXT">Recovery choice:</field>
                                                       </block>
                                                     </value>
                                                     <next>
-                                                      <block type="text_statement" id="b192">
+                                                      <block type="text_statement" id="b242">
                                                         <value name="TEXT">
-                                                          <block type="variables_get" id="b176">
-                                                            <field name="VAR" id="var_RecoveryType">RecoveryType</field>
+                                                          <block type="variables_get" id="b214">
+                                                            <field name="VAR" id="var_LastPick">LastPick</field>
                                                           </block>
                                                         </value>
+                                                        <next>
+                                                          <block type="text_statement" id="b241">
+                                                            <value name="TEXT">
+                                                            <block type="text" id="b215">
+                                                            <field name="TEXT">| odd digits in the last</field>
+                                                            </block>
+                                                            </value>
+                                                            <next>
+                                                            <block type="text_statement" id="b240">
+                                                            <value name="TEXT">
+                                                            <block type="variables_get" id="b216">
+                                                            <field name="VAR" id="var_WinLen">WinLen</field>
+                                                            </block>
+                                                            </value>
+                                                            <next>
+                                                            <block type="text_statement" id="b239">
+                                                            <value name="TEXT">
+                                                            <block type="text" id="b217">
+                                                            <field name="TEXT">:</field>
+                                                            </block>
+                                                            </value>
+                                                            <next>
+                                                            <block type="text_statement" id="b238">
+                                                            <value name="TEXT">
+                                                            <block type="variables_get" id="b218">
+                                                            <field name="VAR" id="var_OddCount">OddCount</field>
+                                                            </block>
+                                                            </value>
+                                                            <next>
+                                                            <block type="text_statement" id="b237">
+                                                            <value name="TEXT">
+                                                            <block type="text" id="b219">
+                                                            <field name="TEXT">|</field>
+                                                            </block>
+                                                            </value>
+                                                            <next>
+                                                            <block type="text_statement" id="b236">
+                                                            <value name="TEXT">
+                                                            <block type="variables_get" id="b220">
+                                                            <field name="VAR" id="var_RecoveryType">RecoveryType</field>
+                                                            </block>
+                                                            </value>
+                                                            </block>
+                                                            </next>
+                                                            </block>
+                                                            </next>
+                                                            </block>
+                                                            </next>
+                                                            </block>
+                                                            </next>
+                                                            </block>
+                                                            </next>
+                                                          </block>
+                                                        </next>
                                                       </block>
                                                     </next>
+                                                  </block>
+                                                </statement>
+                                                <next>
+                                                  <block type="notify" id="b235">
+                                                    <field name="NOTIFICATION_TYPE">info</field>
+                                                    <field name="NOTIFICATION_SOUND">silent</field>
+                                                    <value name="MESSAGE">
+                                                      <block type="variables_get" id="b221">
+                                                        <field name="VAR" id="var_Message">Message</field>
+                                                      </block>
+                                                    </value>
                                                   </block>
                                                 </next>
                                               </block>
@@ -1881,17 +2156,6 @@ BASE STAKE: the stake of every normal Under trade.</comment>
                                         </next>
                                       </block>
                                     </next>
-                                  </block>
-                                </statement>
-                                <next>
-                                  <block type="notify" id="b191">
-                                    <field name="NOTIFICATION_TYPE">info</field>
-                                    <field name="NOTIFICATION_SOUND">silent</field>
-                                    <value name="MESSAGE">
-                                      <block type="variables_get" id="b177">
-                                        <field name="VAR" id="var_Message">Message</field>
-                                      </block>
-                                    </value>
                                   </block>
                                 </next>
                               </block>
@@ -1905,30 +2169,30 @@ BASE STAKE: the stake of every normal Under trade.</comment>
               </block>
             </statement>
             <next>
-              <block type="controls_if" id="b190">
+              <block type="controls_if" id="b234">
                 <mutation xmlns="http://www.w3.org/1999/xhtml" else="1"/>
                 <value name="IF0">
-                  <block type="logic_compare" id="b186">
+                  <block type="logic_compare" id="b230">
                     <field name="OP">EQ</field>
                     <value name="A">
-                      <block type="variables_get" id="b184">
+                      <block type="variables_get" id="b228">
                         <field name="VAR" id="var_LastPick">LastPick</field>
                       </block>
                     </value>
                     <value name="B">
-                      <block type="text" id="b185">
+                      <block type="text" id="b229">
                         <field name="TEXT">ODD</field>
                       </block>
                     </value>
                   </block>
                 </value>
                 <statement name="DO0">
-                  <block type="purchase_parity" id="b188">
+                  <block type="purchase_parity" id="b232">
                     <field name="PURCHASE_LIST">DIGITODD</field>
                   </block>
                 </statement>
                 <statement name="ELSE">
-                  <block type="purchase_parity" id="b189">
+                  <block type="purchase_parity" id="b233">
                     <field name="PURCHASE_LIST">DIGITEVEN</field>
                   </block>
                 </statement>
