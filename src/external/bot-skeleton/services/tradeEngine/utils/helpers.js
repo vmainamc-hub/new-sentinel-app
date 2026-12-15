@@ -5,6 +5,9 @@ import { localize } from '@deriv-com/translations';
 import { observer as globalObserver } from '../../../utils/observer';
 import { error as logError } from './broadcast';
 
+// Last-digit contracts that never take a barrier / prediction.
+const NO_BARRIER_CONTRACTS = ['DIGITEVEN', 'DIGITODD'];
+
 const hasPrediction = value => value !== undefined && value !== null && value !== '';
 
 export const tradeOptionToProposal = (trade_option, purchase_reference) =>
@@ -62,7 +65,9 @@ export const tradeOptionToBuy = (contract_type, trade_option) => {
         },
     };
     const predictionDefined = hasPrediction(trade_option.prediction);
-    if (['TICKLOW', 'TICKHIGH'].includes(contract_type) && predictionDefined) {
+    if (NO_BARRIER_CONTRACTS.includes(contract_type)) {
+        // Even / Odd take no barrier. Without this, an Over/Under bot that buys Even/Odd would send its Under barrier.
+    } else if (['TICKLOW', 'TICKHIGH'].includes(contract_type) && predictionDefined) {
         buy.parameters.selected_tick = trade_option.prediction;
     } else if (predictionDefined) {
         buy.parameters.barrier = trade_option.prediction;

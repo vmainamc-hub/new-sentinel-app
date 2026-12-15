@@ -1,7 +1,7 @@
 {
   "version": 1,
   "site_id": "apex-sentinel",
-  "count": 93,
+  "count": 94,
   "bots": [
     {
       "id": "grffy-v1",
@@ -839,6 +839,15 @@
       "description": "All 13 volatility markets. Watches every market and trades the first one that shows the entry: a winning digit, then a losing digit, then 2 winning digits in a row (Under 7). After a loss it recovers on Under 6, on any market, and stays there until the loss is cleared. In recovery it only trades a market when at least 5 of its last 10 ticks would have won. Split martingale over 3 wins, stake cap of 15x, 30-tick cooldown after 3 losses in a row, recovery stop loss at 50x the base stake. When it trades Under (Under 7, and Under 6 in recovery) every market that shows the entry is scored on 5 weighted checks of its last 1000 ticks: the share of digits 0-5 is higher over the last 300 ticks than the 300 before (30%); the red bar (least frequent digit) is in 0-5 (20%); the most increasing digit is in 0-5 (20%); digit 0 is under 10% (15%); digit 9 is over 10.3% and falling (15%). The score is the sum of the weights of the checks that pass, so it can be 15, 20, 30, 35, 40, 45, 50, 55 and so on up to 100. The market with the highest score is traded, if it reaches MINIMUM SCORE PERCENT (default 70), the first setting under Run once at start. Raise it for stricter entries (80, 85 or 100), lower it for more trades. The Journal shows the score of every trade.",
       "emoji": "FREE BOT",
       "priority": 93
+    },
+    {
+      "id": "under-5-recovery-even-odd",
+      "name": "94. Under 5 + Even/Odd Recovery (split martingale, capped stake)",
+      "file": "Under 5 Recovery Even Odd.xml",
+      "asset": "uploads/apex-sentinel/apex-library/under-5-recovery-even-odd.xml",
+      "description": "Trades Under 5 on one market (Volatility 100 by default; change it in the Trade definition). After a loss it switches to Even or Odd, and returns to Under 5 once the loss is recovered. Settings are the first lines under Run once at start: BASE STAKE, UNDER BARRIER (1-9, default 5), RECOVERY CONTRACT (EVEN or ODD), SPLIT PARTS (default 3: the loss is recovered over 3 wins), MAX STAKE MULTIPLE (default 8: no stake above 8x the base stake), MAX LOSSES IN A ROW (default 6: then the loss is accepted and the bot restarts at the base stake), TAKE PROFIT (default 20) and STOP LOSS (default 50, the bot also stops if the next stake could pass it). The Journal shows each recovery step. Uses the new Purchase Even/Odd block.",
+      "emoji": "FREE BOT",
+      "priority": 94
     }
   ]
 }
