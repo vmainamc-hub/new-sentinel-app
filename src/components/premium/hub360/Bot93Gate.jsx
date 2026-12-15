@@ -36,8 +36,8 @@ const loadShadowState = () => {
     try {
         const saved = JSON.parse(window.localStorage.getItem(SHADOW_KEY) || '{}');
         const results = Array.isArray(saved.results) ? saved.results.slice(-250) : [];
-        const storedPending = saved.pending && BOT93_MARKETS.includes(saved.pending.symbol) ? saved.pending : null;
-        const pending = storedPending && Number.isFinite(Number(storedPending.entryEpoch)) && Date.now() - Number(storedPending.entryEpoch) <= BOT93_DEFAULTS.staleAfterMs ? storedPending : null;
+        // A page reload breaks the tick stream, so an unsettled one-tick shadow contract must not be settled against a later tick.
+        const pending = null;
         const consumed = saved.consumed && typeof saved.consumed === 'object' ? saved.consumed : {};
         return { results, pending, consumed, lastMarketIndex: Number.isInteger(saved.lastMarketIndex) ? saved.lastMarketIndex : -1 };
     } catch {
@@ -53,6 +53,11 @@ const mergeRows = (current, incoming) => {
         if (Number.isFinite(row.t) && Number.isInteger(row.d) && row.d >= 0 && row.d <= 9) byTime.set(row.t, row);
     });
     return [...byTime.values()].sort((a, b) => a.t - b.t).slice(-HISTORY_LIMIT);
+};
+
+const getMarketAgeMs = (symbol, latest) => {
+    if (!latest) return Number.POSITIVE_INFINITY;
+    return Math.max(derivBus.getAgeMs(symbol), Date.now() - latest.t);
 };
 
 const formatAge = ms => {
@@ -145,7 +150,7 @@ const Bot93Gate = () => {
                 symbol,
                 mode: modeRef.current,
             });
-            const ageMs = derivBus.getAgeMs(symbol);
+            const ageMs = getMarketAgeMs(symbol, latest);
             const latest = history[history.length - 1] || null;
             return {
                 ...assessment,
@@ -228,7 +233,7 @@ const Bot93Gate = () => {
 
             const current = historiesRef.current[symbol] || [];
             if (!current.length || tick.t > current[current.length - 1].t) {
-                historiesRef.current[symbol] = mergeRows(current, [{ t: tick.t, d: digit }]);
+                historiesRef.current[symbol] = [...current, { t: tick.t, d: digit }].slice(-HISTORY_LIMIT);
                 schedulePersist();
             }
 
@@ -274,7 +279,7 @@ const Bot93Gate = () => {
                         mode: modeRef.current,
                     });
                     const latest = history[history.length - 1] || null;
-                    const ageMs = derivBus.getAgeMs(market);
+                    const ageMs = getMarketAgeMs(market, latest);
                     return {
                         ...assessment,
                         symbol: market,
@@ -317,14 +322,16 @@ const Bot93Gate = () => {
         const heartbeat = window.setInterval(refreshSnapshot, 1200);
         refreshSnapshot();
 
-        const flushOnExit = () => persistHistory();
+        const flushOnExit = () => {
+            // The browser may close between a shadow entry and its exit tick. Never carry that open pair across reloads.
+            pendingRef.current = null;
+            persistHistory();
+            persistShadow();
+        };
         window.addEventListener('pagehide', flushOnExit);
 
         return () => {
-            if (pendingRef.current) {
-                pendingRef.current = null;
-                setShadowStats(previous => ({ ...previous, pending: null }));
-            }
+            if (pendingRef.current) pendingRef.current = null;
             release();
             offHistory();
             offTick();
@@ -354,6 +361,9 @@ const Bot93Gate = () => {
     const toggleMonitoring = () => {
         if (monitoring) {
             persistHistory();
+            pendingRef.current = null;
+            persistShadow();
+            setShadowStats(previous => ({ ...previous, pending: null }));
             setMonitoring(false);
         } else setMonitoring(true);
     };
