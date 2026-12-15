@@ -74,6 +74,10 @@ const Bot93Gate = () => {
         try { return window.localStorage.getItem('apex-bot93-gate-mode') === 'recovery' ? 'recovery' : 'normal'; }
         catch { return 'normal'; }
     });
+    const [recoveryStopActive, setRecoveryStopActive] = useState(() => {
+        try { return window.localStorage.getItem('apex-bot93-gate-recovery-stop') === 'true'; }
+        catch { return false; }
+    });
     const [cooldownActive, setCooldownActive] = useState(() => {
         try { return window.localStorage.getItem('apex-bot93-gate-cooldown') === 'true'; }
         catch { return false; }
@@ -107,6 +111,7 @@ const Bot93Gate = () => {
     if (!historiesRef.current) historiesRef.current = loadHistory();
     const modeRef = useRef(mode);
     const cooldownRef = useRef(cooldownActive);
+    const recoveryStopRef = useRef(recoveryStopActive);
     const minScoreRef = useRef(minScorePct);
     const pendingRef = useRef(initialShadow.pending);
     const resultsRef = useRef(initialShadow.results);
@@ -116,6 +121,7 @@ const Bot93Gate = () => {
 
     modeRef.current = mode;
     cooldownRef.current = cooldownActive;
+    recoveryStopRef.current = recoveryStopActive;
     minScoreRef.current = minScorePct;
 
     const persistHistory = useCallback(() => {
@@ -192,7 +198,10 @@ const Bot93Gate = () => {
         let decision = 'WAIT';
         let reasons = [];
 
-        if (cooldownRef.current) {
+        if (modeRef.current === 'recovery' && recoveryStopRef.current) {
+            decision = 'NO';
+            reasons = ['Bot 93 recovery stop / maximum recovery protection is marked active. Do not continue recovery trades.'];
+        } else if (cooldownRef.current) {
             decision = 'NO';
             reasons = ['Bot 93 recovery cooldown is marked active. Wait for its own cooldown to finish.'];
         } else if (candidate) {
@@ -240,6 +249,10 @@ const Bot93Gate = () => {
     useEffect(() => {
         try { window.localStorage.setItem('apex-bot93-gate-cooldown', String(cooldownActive)); } catch { /* storage unavailable */ }
     }, [cooldownActive]);
+
+    useEffect(() => {
+        try { window.localStorage.setItem('apex-bot93-gate-recovery-stop', String(recoveryStopActive)); } catch { /* storage unavailable */ }
+    }, [recoveryStopActive]);
 
     useEffect(() => {
         if (!monitoring) {
@@ -305,7 +318,7 @@ const Bot93Gate = () => {
             }
 
             // One global shadow contract at a time. The exit tick is never reused as another entry.
-            if (!settled && !pendingRef.current && !cooldownRef.current) {
+            if (!settled && !pendingRef.current && !cooldownRef.current && !(modeRef.current === 'recovery' && recoveryStopRef.current)) {
                 const assessments = BOT93_MARKETS.map(market => {
                     const history = historiesRef.current[market] || [];
                     const assessment = assessBot93Market(history.map(row => row.d), {
@@ -451,6 +464,10 @@ const Bot93Gate = () => {
                     <input type='checkbox' checked={cooldownActive} onChange={event => setCooldownActive(event.target.checked)} />
                     <span>Bot 93 cooldown active</span>
                 </label>
+                <label className='b93-gate__cooldown'>
+                    <input type='checkbox' checked={recoveryStopActive} onChange={event => setRecoveryStopActive(event.target.checked)} />
+                    <span>Recovery stop / max level reached</span>
+                </label>
                 <div className='b93-gate__mode'>
                     <label htmlFor='b93-min-score'>MINIMUM SCORE %</label>
                     <input id='b93-min-score' type='number' min='0' max='100' step='5' value={minScorePct} onChange={event => setMinScorePct(event.target.value === '' ? BOT93_DEFAULTS.minScorePct : Math.min(100, Math.max(0, Number(event.target.value) || 0)))} />
@@ -559,7 +576,7 @@ const Bot93Gate = () => {
             )}
 
             <footer className='b93-gate__footnote'>
-                This tool does not start Bot 93 or place trades. Shadow results are a capped 250-contract rolling sample. “RUN BOT 93” means the observed entry, original Masika score and added risk gates currently pass; you still start Bot 93 yourself in Free Bots. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and CUSUM / regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY and cooldown to match Bot 93’s actual internal state. Match the minimum-score control to Bot 93. Keep its reference Under 7 / recovery Under 6, ConfirmCount 2, MinLosingDigits 1, MaxWait 20 and 60-tick replay settings unchanged; this gate does not introspect Blockly's private runtime variables.
+                This tool does not start Bot 93 or place trades. Shadow results are a capped 250-contract rolling sample. “RUN BOT 93” means the observed entry, original Masika score and added risk gates currently pass; you still start Bot 93 yourself in Free Bots. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and CUSUM / regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY, cooldown and recovery-stop controls to match Bot 93’s actual internal state. Match the minimum-score control to Bot 93. Keep its reference Under 7 / recovery Under 6, ConfirmCount 2, MinLosingDigits 1, MaxWait 20 and 60-tick replay settings unchanged; this gate does not introspect Blockly's private runtime variables.
             </footer>
         </section>
     );
