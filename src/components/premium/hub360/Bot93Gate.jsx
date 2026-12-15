@@ -75,6 +75,12 @@ const Bot93Gate = () => {
         catch { return 'normal'; }
     });
     const [cooldownActive, setCooldownActive] = useState(false);
+    const [minScorePct, setMinScorePct] = useState(() => {
+        try {
+            const stored = Number(window.localStorage.getItem('apex-bot93-gate-min-score'));
+            return Number.isFinite(stored) && stored >= 0 && stored <= 100 ? stored : BOT93_DEFAULTS.minScorePct;
+        } catch { return BOT93_DEFAULTS.minScorePct; }
+    });
     const [feedStatus, setFeedStatus] = useState('idle');
     const [snapshot, setSnapshot] = useState({ rows: [], decision: 'WAIT', candidate: null, reasons: [], updatedAt: null, shadowRisk: false, shadowLossStreak: 0 });
     const [selectedSymbol, setSelectedSymbol] = useState('1HZ10V');
@@ -96,6 +102,7 @@ const Bot93Gate = () => {
     if (!historiesRef.current) historiesRef.current = loadHistory();
     const modeRef = useRef(mode);
     const cooldownRef = useRef(cooldownActive);
+    const minScoreRef = useRef(minScorePct);
     const pendingRef = useRef(initialShadow.pending);
     const resultsRef = useRef(initialShadow.results);
     const consumedRef = useRef(initialShadow.consumed);
@@ -104,6 +111,7 @@ const Bot93Gate = () => {
 
     modeRef.current = mode;
     cooldownRef.current = cooldownActive;
+    minScoreRef.current = minScorePct;
 
     const persistHistory = useCallback(() => {
         try {
@@ -150,6 +158,7 @@ const Bot93Gate = () => {
                 ...BOT93_DEFAULTS,
                 symbol,
                 mode: modeRef.current,
+                minScorePct: minScoreRef.current,
             });
             const latest = history[history.length - 1] || null;
             const ageMs = getMarketAgeMs(symbol, latest);
@@ -186,7 +195,7 @@ const Bot93Gate = () => {
                 reasons = [`Shadow Bot 93 replay has ${shadowLossStreak} consecutive losses / ${recentShadowLosses} losses in the last ${recentShadow.length} settled contracts.`, 'Wait for the shadow performance to stabilise before running Bot 93.'];
             } else if (candidate.gateEligible) {
                 decision = 'RUN';
-                reasons = ['Current Bot 93 entry pattern is confirmed.', `Masika score ${candidate.score.scorePct}% meets the ${BOT93_DEFAULTS.minScorePct}% minimum.`, `Danger ${candidate.danger}/100 and distribution shift are inside the gate limits.`];
+                reasons = ['Current Bot 93 entry pattern is confirmed.', `Masika score ${candidate.score.scorePct}% meets the ${minScoreRef.current}% minimum.`, `Danger ${candidate.danger}/100 and distribution shift are inside the gate limits.`];
                 if (pending) reasons.push(`Shadow replay is tracking an open one-tick contract on ${pending.symbol}; this does not block the live gate.`);
             } else {
                 decision = 'NO';
@@ -217,6 +226,10 @@ const Bot93Gate = () => {
     useEffect(() => {
         try { window.localStorage.setItem('apex-bot93-gate-mode', mode); } catch { /* storage unavailable */ }
     }, [mode]);
+
+    useEffect(() => {
+        try { window.localStorage.setItem('apex-bot93-gate-min-score', String(minScorePct)); } catch { /* storage unavailable */ }
+    }, [minScorePct]);
 
     useEffect(() => {
         if (!monitoring) {
@@ -288,6 +301,7 @@ const Bot93Gate = () => {
                         ...BOT93_DEFAULTS,
                         symbol: market,
                         mode: modeRef.current,
+                        minScorePct: minScoreRef.current,
                     });
                     const latest = history[history.length - 1] || null;
                     const ageMs = getMarketAgeMs(market, latest);
@@ -425,8 +439,13 @@ const Bot93Gate = () => {
                     <input type='checkbox' checked={cooldownActive} onChange={event => setCooldownActive(event.target.checked)} />
                     <span>Bot 93 cooldown active</span>
                 </label>
+                <div className='b93-gate__mode'>
+                    <label htmlFor='b93-min-score'>MINIMUM SCORE %</label>
+                    <input id='b93-min-score' type='number' min='0' max='100' step='5' value={minScorePct} onChange={event => setMinScorePct(Math.min(100, Math.max(0, Number(event.target.value) || 0)))} />
+                    <small>Match the setting in Bot 93</small>
+                </div>
                 <div className='b93-gate__meta'>
-                    <span>Minimum score <b>{BOT93_DEFAULTS.minScorePct}%</b></span>
+                    <span>Minimum score <b>{minScorePct}%</b></span>
                     <span>Score history <b>{BOT93_DEFAULTS.scoreTicks} ticks</b></span>
                     <span>Last analysis <b>{snapshot.updatedAt ? new Date(snapshot.updatedAt).toLocaleTimeString() : '—'}</b></span>
                 </div>
