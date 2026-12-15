@@ -245,6 +245,112 @@ export const pairOneTickDigits = (input, barrier = 7) => {
     return { trades, pending };
 };
 
+export const computeBayesianRate = (wins, total) => {
+    if (!total) return null;
+    // Jeffreys prior Beta(0.5, 0.5); interval is a transparent normal approximation to the posterior.
+    const alpha = wins + 0.5;
+    const beta = total - wins + 0.5;
+    const sum = alpha + beta;
+    const mean = alpha / sum;
+    const variance = (alpha * beta) / (sum * sum * (sum + 1));
+    const margin = 1.96 * Math.sqrt(variance);
+    return {
+        mean: mean * 100,
+        lower: clamp((mean - margin) * 100),
+        upper: clamp((mean + margin) * 100),
+        alpha,
+        beta,
+        sampleSize: total,
+    };
+};
+
+export const computeMarkovStats = (input, barrier = 7) => {
+    const digits = validDigits(input);
+    let underToUnder = 0;
+    let underFromUnder = 0;
+    let underToUnderFromLoss = 0;
+    let underFromLoss = 0;
+    let repeats = 0;
+    for (let index = 1; index < digits.length; index += 1) {
+        const previousUnder = digits[index - 1] < barrier;
+        const currentUnder = digits[index] < barrier;
+        if (previousUnder) {
+            underFromUnder += 1;
+            if (currentUnder) underToUnder += 1;
+        } else {
+            underFromLoss += 1;
+            if (currentUnder) underToUnderFromLoss += 1;
+        }
+        if (digits[index] === digits[index - 1]) repeats += 1;
+    }
+    return {
+        transitions: Math.max(0, digits.length - 1),
+        underAfterUnder: underFromUnder ? underToUnder / underFromUnder : null,
+        underAfterNonUnder: underFromLoss ? underToUnderFromLoss / underFromLoss : null,
+        repeatRate: digits.length > 1 ? repeats / (digits.length - 1) : null,
+    };
+};
+
+export const computeLossCusum = (input, barrier = 7) => {
+    const digits = validDigits(input);
+    const expectedLossRate = 1 - barrier / 10;
+    const allowance = 0.05;
+    let cumulative = 0;
+    let maximum = 0;
+    digits.forEach(digit => {
+        const loss = digit >= barrier ? 1 : 0;
+        cumulative = Math.max(0, cumulative + loss - expectedLossRate - allowance);
+        maximum = Math.max(maximum, cumulative);
+    });
+    return maximum;
+};
+
+/** A scalar Kalman filter on 50-tick Under win-rate observations, not on categorical digit values. */
+export const computeKalmanUnderRate = (input, barrier = 7, options = {}) => {
+    const digits = validDigits(input).slice(-1000);
+    const blockSize = options.blockSize || 50;
+    if (digits.length < blockSize * 4) return null;
+    const observations = [];
+    for (let end = blockSize; end <= digits.length; end += blockSize) {
+        const block = digits.slice(end - blockSize, end);
+        observations.push(countWhere(block, digit => digit < barrier) / block.length);
+    }
+    let state = observations[0];
+    let covariance = 0.05;
+    let innovation = 0;
+    const processNoise = 0.001;
+    observations.slice(1).forEach(observation => {
+        covariance += processNoise;
+        const measurementNoise = Math.max(0.0005, (observation * (1 - observation)) / blockSize);
+        const gain = covariance / (covariance + measurementNoise);
+        innovation = observation - state;
+        state += gain * innovation;
+        covariance *= 1 - gain;
+    });
+    return {
+        estimate: state * 100,
+        standardError: Math.sqrt(covariance) * 100,
+        innovation: innovation * 100,
+        trend: (state - observations[0]) * 100,
+        observations: observations.length,
+        blockSize,
+    };
+};
+
+export const computeRollingWindows = (input, barrier = 7) => {
+    const digits = validDigits(input);
+    return [10, 25, 50, 100, 250, 300, 500, 1000, 2500, 5000].map(window => {
+        const sample = digits.slice(-window);
+        return {
+            window,
+            ready: sample.length === window,
+            sampleSize: sample.length,
+            underRate: sample.length ? (countWhere(sample, digit => digit < barrier) / sample.length) * 100 : null,
+            entropy: sample.length ? normalizedEntropy(sample) : null,
+        };
+    });
+};
+
 export const assessBot93Market = (input, options = {}) => {
     const cfg = { ...BOT93_DEFAULTS, ...options };
     const digits = validDigits(input);
@@ -264,16 +370,23 @@ export const assessBot93Market = (input, options = {}) => {
     const underRate = recent.length ? underWins / recent.length : null;
     const baseline = barrier / 10;
     const interval = wilsonInterval(underWins, recent.length);
+    const bayesian = computeBayesianRate(underWins, recent.length);
+    const markov = computeMarkovStats(digits.slice(-500), barrier);
+    const kalman = computeKalmanUnderRate(digits, barrier);
+    const rollingWindows = computeRollingWindows(digits, barrier);
     const lossRun = longestLosingRun(recent, barrier);
+    const lossCusum = computeLossCusum(recent, barrier);
     const recoveryWins = countWhere(digits.slice(-cfg.recoveryWindow), digit => digit < cfg.recoveryBarrier);
     const recoveryReady = mode !== 'recovery' || (digits.length >= cfg.recoveryWindow && recoveryWins >= cfg.recoveryMinWins);
 
-    const shiftRisk = divergence === null ? 0 : clamp((divergence / cfg.shiftLimit) * 35, 0, 35);
-    const biasRisk = underRate === null ? 0 : clamp((Math.abs(underRate - baseline) / 0.18) * 20, 0, 20);
-    const runRisk = clamp((lossRun / 10) * 20, 0, 20);
-    const entropyRisk = entropy === null ? 0 : clamp(((0.98 - entropy) / 0.25) * 15, 0, 15);
+    const shiftRisk = divergence === null ? 0 : clamp((divergence / cfg.shiftLimit) * 30, 0, 30);
+    const markovDeviation = markov.underAfterUnder === null ? 0 : Math.abs(markov.underAfterUnder - baseline);
+    const biasRisk = underRate === null ? 0 : clamp((Math.abs(underRate - baseline) / 0.18) * 10 + (markovDeviation / 0.25) * 5, 0, 15);
+    const runRisk = clamp((lossRun / 10) * 15, 0, 15);
+    const entropyRisk = entropy === null ? 0 : clamp(((0.98 - entropy) / 0.25) * 10, 0, 10);
+    const cusumRisk = clamp((lossCusum / 6) * 20, 0, 20);
     const sampleRisk = clamp(((cfg.scoreTicks - Math.min(digits.length, cfg.scoreTicks)) / cfg.scoreTicks) * 10, 0, 10);
-    const danger = Math.round(shiftRisk + biasRisk + runRisk + entropyRisk + sampleRisk);
+    const danger = Math.round(shiftRisk + biasRisk + runRisk + entropyRisk + cusumRisk + sampleRisk);
 
     let regime = 'INSUFFICIENT DATA';
     if (score.ready && divergence !== null && entropy !== null) {
@@ -290,6 +403,7 @@ export const assessBot93Market = (input, options = {}) => {
     if (score.ready && score.scorePct < cfg.minScorePct) reasons.push(`Masika score ${score.scorePct}% is below ${cfg.minScorePct}%`);
     if (!recoveryReady) reasons.push(`Recovery filter: ${recoveryWins}/${cfg.recoveryWindow} Under 6 wins; needs ${cfg.recoveryMinWins}`);
     if (divergence !== null && divergence >= cfg.shiftLimit) reasons.push('Recent digit distribution has shifted sharply');
+    if (lossCusum >= 6) reasons.push('CUSUM detects sustained Under-contract losses');
     if (danger >= cfg.dangerLimit) reasons.push(`Danger score ${danger}/100 exceeds the ${cfg.dangerLimit} limit`);
 
     return {
@@ -306,13 +420,18 @@ export const assessBot93Market = (input, options = {}) => {
         underRate,
         baseline,
         interval,
+        bayesian,
+        markov,
+        kalman,
+        rollingWindows,
         lossRun,
+        lossCusum,
         danger,
-        dangerParts: { shiftRisk, biasRisk, runRisk, entropyRisk, sampleRisk },
+        dangerParts: { shiftRisk, biasRisk, runRisk, entropyRisk, cusumRisk, sampleRisk },
         regime,
         reasons,
         strategyQualified: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady,
-        gateEligible: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady && divergence !== null && divergence < cfg.shiftLimit && danger < cfg.dangerLimit,
+        gateEligible: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady && divergence !== null && divergence < cfg.shiftLimit && lossCusum < 6 && danger < cfg.dangerLimit,
     };
 };
 
