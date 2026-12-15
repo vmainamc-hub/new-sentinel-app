@@ -76,7 +76,7 @@ const Bot93Gate = () => {
     });
     const [cooldownActive, setCooldownActive] = useState(false);
     const [feedStatus, setFeedStatus] = useState('idle');
-    const [snapshot, setSnapshot] = useState({ rows: [], decision: 'WAIT', candidate: null, reasons: [], updatedAt: null });
+    const [snapshot, setSnapshot] = useState({ rows: [], decision: 'WAIT', candidate: null, reasons: [], updatedAt: null, shadowRisk: false, shadowLossStreak: 0 });
     const [selectedSymbol, setSelectedSymbol] = useState('1HZ10V');
     const [shadowStats, setShadowStats] = useState(() => {
         const wins = initialShadow.results.filter(item => item.won).length;
@@ -168,6 +168,11 @@ const Bot93Gate = () => {
         const patternRows = rows.filter(row => row.replay?.fired && row.score?.ready && row.fresh && consumedRef.current[row.symbol] !== row.latestEpoch);
         const bestPattern = patternRows.sort((a, b) => (b.score?.scorePct ?? 0) - (a.score?.scorePct ?? 0))[0] || null;
         const pending = pendingRef.current;
+        const recentShadow = resultsRef.current.slice(-10);
+        let shadowLossStreak = 0;
+        for (let index = resultsRef.current.length - 1; index >= 0 && !resultsRef.current[index].won; index -= 1) shadowLossStreak += 1;
+        const recentShadowLosses = recentShadow.filter(result => !result.won).length;
+        const shadowRisk = resultsRef.current.length >= 5 && (shadowLossStreak >= 3 || (recentShadow.length >= 10 && recentShadowLosses >= 7));
         let decision = 'WAIT';
         let reasons = [];
 
@@ -177,7 +182,10 @@ const Bot93Gate = () => {
             decision = 'NO';
             reasons = ['Bot 93 recovery cooldown is marked active. Wait for its own cooldown to finish.'];
         } else if (candidate) {
-            if (candidate.gateEligible) {
+            if (shadowRisk) {
+                decision = 'NO';
+                reasons = [`Shadow Bot 93 replay has ${shadowLossStreak} consecutive losses / ${recentShadowLosses} losses in the last ${recentShadow.length} settled contracts.`, 'Wait for the shadow performance to stabilise before running Bot 93.'];
+            } else if (candidate.gateEligible) {
                 decision = 'RUN';
                 reasons = ['Current Bot 93 entry pattern is confirmed.', `Masika score ${candidate.score.scorePct}% meets the ${BOT93_DEFAULTS.minScorePct}% minimum.`, `Danger ${candidate.danger}/100 and distribution shift are inside the gate limits.`];
             } else {
@@ -201,7 +209,7 @@ const Bot93Gate = () => {
             reasons = ['The candidate market feed is stale.'];
         }
 
-        setSnapshot({ rows, decision, candidate: candidate || bestPattern, reasons, updatedAt: now, pending });
+        setSnapshot({ rows, decision, candidate: candidate || bestPattern, reasons, updatedAt: now, pending, shadowRisk, shadowLossStreak });
     }, [persistShadow]);
 
     useEffect(() => {
@@ -426,6 +434,7 @@ const Bot93Gate = () => {
                 <div><span>SHADOW WINS</span><strong className='is-good'>{shadowStats.wins}</strong><small>{shadowStats.winRate === null ? 'No settled trades' : `${shadowStats.winRate.toFixed(1)}% win rate`}</small></div>
                 <div><span>SHADOW LOSSES</span><strong className='is-bad'>{shadowStats.losses}</strong><small>Non-overlapping entry / exit pairs</small></div>
                 <div><span>PENDING</span><strong>{shadowStats.pending ? '1' : '0'}</strong><small>{shadowStats.pending ? `${shadowStats.pending.symbol} · awaiting exit tick` : 'No open shadow contract'}</small></div>
+                <div><span>SHADOW LOSS RUN</span><strong className={snapshot.shadowRisk ? 'is-bad' : ''}>{snapshot.shadowLossStreak ?? 0}</strong><small>Gate blocks at 3 consecutive losses</small></div>
             </div>
 
             <div className='b93-gate__table-wrap'>
