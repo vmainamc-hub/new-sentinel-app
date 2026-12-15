@@ -58,7 +58,7 @@
 .b93-gate__cooldown input { accent-color: var(--b93-red); }
 .b93-gate__meta { display: flex; flex-wrap: wrap; gap: 12px; color: var(--b93-muted); font-weight: 500; }
 .b93-gate__meta b { color: var(--b93-text); }
-.b93-gate__stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin-bottom: 18px; }
+.b93-gate__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 9px; margin-bottom: 18px; }
 .b93-gate__stats > div, .b93-gate__metric { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 12px; border: 1px solid var(--b93-border); border-radius: 10px; background: var(--b93-panel); }
 .b93-gate__stats span, .b93-gate__metric span { color: var(--b93-muted); font-size: 9px; font-weight: 900; letter-spacing: .08em; }
 .b93-gate__stats strong { font-size: 22px; font-variant-numeric: tabular-nums; }
