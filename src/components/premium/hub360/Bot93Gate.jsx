@@ -434,7 +434,7 @@ const Bot93Gate = () => {
                 <div><span>SHADOW WINS</span><strong className='is-good'>{shadowStats.wins}</strong><small>{shadowStats.winRate === null ? 'No settled trades' : `${shadowStats.winRate.toFixed(1)}% win rate`}</small></div>
                 <div><span>SHADOW LOSSES</span><strong className='is-bad'>{shadowStats.losses}</strong><small>Non-overlapping entry / exit pairs</small></div>
                 <div><span>PENDING</span><strong>{shadowStats.pending ? '1' : '0'}</strong><small>{shadowStats.pending ? `${shadowStats.pending.symbol} · awaiting exit tick` : 'No open shadow contract'}</small></div>
-                <div><span>SHADOW LOSS RUN</span><strong className={snapshot.shadowRisk ? 'is-bad' : ''}>{snapshot.shadowLossStreak ?? 0}</strong><small>Gate blocks at 3 consecutive losses</small></div>
+                <div><span>SHADOW LOSS RUN</span><strong className={snapshot.shadowRisk ? 'is-bad' : ''}>{snapshot.shadowLossStreak ?? 0}</strong><small>Blocks at 3 straight or 7/10 losses</small></div>
             </div>
 
             <div className='b93-gate__table-wrap'>
