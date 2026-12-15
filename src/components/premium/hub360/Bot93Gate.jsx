@@ -159,13 +159,14 @@ const Bot93Gate = () => {
                 ageMs,
                 latestEpoch: latest?.t ?? null,
                 fresh: ageMs <= BOT93_DEFAULTS.staleAfterMs,
-                availableSignal: Boolean(assessment.strategyQualified && latest && consumedRef.current[symbol] !== latest.t),
+                signalCurrent: Boolean(assessment.strategyQualified && latest),
+                shadowAvailable: Boolean(assessment.strategyQualified && latest && consumedRef.current[symbol] !== latest.t),
             };
         });
 
-        const freshSignals = rows.filter(row => row.availableSignal && row.fresh);
+        const freshSignals = rows.filter(row => row.signalCurrent && row.fresh);
         const candidate = selectBot93Candidate(freshSignals, lastMarketIndexRef.current);
-        const patternRows = rows.filter(row => row.replay?.fired && row.score?.ready && row.fresh && consumedRef.current[row.symbol] !== row.latestEpoch);
+        const patternRows = rows.filter(row => row.replay?.fired && row.score?.ready && row.fresh);
         const bestPattern = patternRows.sort((a, b) => (b.score?.scorePct ?? 0) - (a.score?.scorePct ?? 0))[0] || null;
         const pending = pendingRef.current;
         const recentShadow = resultsRef.current.slice(-10);
@@ -176,9 +177,7 @@ const Bot93Gate = () => {
         let decision = 'WAIT';
         let reasons = [];
 
-        if (pending) {
-            reasons = [`Shadow contract open on ${pending.symbol}; waiting for its next tick to settle.`];
-        } else if (cooldownRef.current) {
+        if (cooldownRef.current) {
             decision = 'NO';
             reasons = ['Bot 93 recovery cooldown is marked active. Wait for its own cooldown to finish.'];
         } else if (candidate) {
@@ -188,10 +187,13 @@ const Bot93Gate = () => {
             } else if (candidate.gateEligible) {
                 decision = 'RUN';
                 reasons = ['Current Bot 93 entry pattern is confirmed.', `Masika score ${candidate.score.scorePct}% meets the ${BOT93_DEFAULTS.minScorePct}% minimum.`, `Danger ${candidate.danger}/100 and distribution shift are inside the gate limits.`];
+                if (pending) reasons.push(`Shadow replay is tracking an open one-tick contract on ${pending.symbol}; this does not block the live gate.`);
             } else {
                 decision = 'NO';
                 reasons = candidate.reasons.length ? candidate.reasons : ['The market failed an additional regime-risk check.'];
             }
+        } else if (pending) {
+            reasons = [`Shadow contract open on ${pending.symbol}; waiting for its next tick to settle.`];
         } else if (bestPattern) {
             decision = 'NO';
             reasons = bestPattern.reasons.filter(reason => !reason.includes('entry pattern'));
@@ -294,11 +296,12 @@ const Bot93Gate = () => {
                         symbol: market,
                         latestEpoch: latest?.t ?? null,
                         fresh: ageMs <= BOT93_DEFAULTS.staleAfterMs,
-                        availableSignal: Boolean(assessment.strategyQualified && latest && consumedRef.current[market] !== latest.t),
+                        signalCurrent: Boolean(assessment.strategyQualified && latest),
+                        shadowAvailable: Boolean(assessment.strategyQualified && latest && consumedRef.current[market] !== latest.t),
                     };
                 });
                 const candidate = selectBot93Candidate(
-                    assessments.filter(item => item.availableSignal && item.fresh),
+                    assessments.filter(item => item.shadowAvailable && item.fresh),
                     lastMarketIndexRef.current
                 );
                 if (candidate && candidate.latestEpoch !== null) {
