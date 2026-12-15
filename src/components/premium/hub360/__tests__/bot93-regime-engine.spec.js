@@ -1,6 +1,7 @@
 import {
     assessBot93Market,
     computeBayesianRate,
+    computeDigitFluctuation,
     computeKalmanUnderRate,
     computeLossAcceleration,
     computeLossCusum,
@@ -116,6 +117,11 @@ describe('Bot 93 five-check score and regime measurements', () => {
         expect(result.underAfterUnder).toBeCloseTo(1 / 3, 8);
         expect(result.underAfterNonUnder).toBe(1);
         expect(result.transitions).toBe(5);
+    });
+
+    test('digit fluctuation distinguishes flat and alternating sequences', () => {
+        expect(computeDigitFluctuation([4, 4, 4, 4]).score).toBe(0);
+        expect(computeDigitFluctuation([0, 9, 0, 9]).score).toBe(100);
     });
 
     test('loss acceleration compares the latest 100 ticks with the preceding 100', () => {
