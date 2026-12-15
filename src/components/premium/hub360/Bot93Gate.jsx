@@ -13,7 +13,9 @@ import {
 } from './bot93-regime-engine';
 import {
     buildBuyParameters,
+    MARTINGALE_DEFAULTS,
     createRealLedger,
+    createSplitMartingale,
     isContractSettled,
     limitReached,
     readLimit,
@@ -30,16 +32,30 @@ const REAL_MODULE_ID = 'hub360-bot93-gate';
 const MAX_BUY_FAILURES = 3;
 const emptyReal = { runs: 0, wins: 0, losses: 0, profit: 0, compared: 0, sameResult: 0, differentResult: 0, differentTick: 0, open: 0 };
 
+const defaultRealConfig = {
+    stake: '1',
+    takeProfit: '20',
+    stopLoss: '50',
+    martingale: true,
+    parts: String(MARTINGALE_DEFAULTS.parts),
+    capMult: String(MARTINGALE_DEFAULTS.capMult),
+    maxLossLevel: String(MARTINGALE_DEFAULTS.maxLossLevel),
+    recStopMult: String(MARTINGALE_DEFAULTS.recStopMult),
+    cooldownAfter: String(MARTINGALE_DEFAULTS.cooldownAfter),
+    cooldownTicks: String(MARTINGALE_DEFAULTS.cooldownTicks),
+};
+
+const positiveInt = (value, fallback) => {
+    const number = Math.floor(Number(value));
+    return Number.isFinite(number) && number >= 1 ? number : fallback;
+};
+
 const loadRealConfig = () => {
     try {
         const saved = JSON.parse(window.localStorage.getItem(REAL_CONFIG_KEY) || '{}');
-        return {
-            stake: String(saved.stake ?? '1'),
-            takeProfit: String(saved.takeProfit ?? '10'),
-            stopLoss: String(saved.stopLoss ?? '20'),
-        };
+        return { ...defaultRealConfig, ...Object.fromEntries(Object.keys(defaultRealConfig).map(key => [key, saved[key] === undefined ? defaultRealConfig[key] : typeof defaultRealConfig[key] === 'boolean' ? Boolean(saved[key]) : String(saved[key])])) };
     } catch {
-        return { stake: '1', takeProfit: '10', stopLoss: '20' };
+        return { ...defaultRealConfig };
     }
 };
 
@@ -177,6 +193,9 @@ const Bot93Gate = () => {
     const buyFailuresRef = useRef(0);
     const placeRealTradeRef = useRef(null);
     const shadowSettledRef = useRef(null);
+    const martingaleRef = useRef(null);
+    const cooldownUntilRef = useRef(0);
+    const buyInFlightRef = useRef(false);
 
     realConfigRef.current = realConfig;
     useHub360Module(REAL_MODULE_ID, realRunning);
@@ -187,7 +206,7 @@ const Bot93Gate = () => {
 
     const refreshRealStats = useCallback(() => {
         const open = [...realTradesRef.current.values()].filter(trade => !trade.settled).length;
-        setRealStats({ ...ledgerRef.current.summary(), open });
+        setRealStats({ ...ledgerRef.current.summary(), open, martingale: martingaleRef.current?.snapshot() ?? null });
     }, []);
 
     const publishToRunPanel = useCallback(contract => {
@@ -226,12 +245,30 @@ const Bot93Gate = () => {
         if (!client.is_virtual && !window.confirm(`Bot 93 Gate will place REAL-MONEY trades on ${client.loginid}: one ${stake} ${client.currency} Under contract for every shadow run, until you stop it or a limit is hit. Continue?`)) {
             return;
         }
+        const config = realConfigRef.current;
         ledgerRef.current = createRealLedger();
         realTradesRef.current = new Map();
         boughtKeysRef.current = new Set();
         buyFailuresRef.current = 0;
-        setRealStats(emptyReal);
-        setRealMessage('Mirroring: the next shadow run will also be bought for real.');
+        buyInFlightRef.current = false;
+        cooldownUntilRef.current = 0;
+        martingaleRef.current = config.martingale
+            ? createSplitMartingale(stake, {
+                parts: positiveInt(config.parts, MARTINGALE_DEFAULTS.parts),
+                capMult: positiveInt(config.capMult, MARTINGALE_DEFAULTS.capMult),
+                maxLossLevel: positiveInt(config.maxLossLevel, MARTINGALE_DEFAULTS.maxLossLevel),
+                recStopMult: positiveInt(config.recStopMult, MARTINGALE_DEFAULTS.recStopMult),
+                cooldownAfter: positiveInt(config.cooldownAfter, MARTINGALE_DEFAULTS.cooldownAfter),
+                cooldownTicks: positiveInt(config.cooldownTicks, MARTINGALE_DEFAULTS.cooldownTicks),
+            })
+            : null;
+        if (martingaleRef.current) {
+            // The split martingale starts in the normal state (Under 7) and then drives NORMAL / RECOVERY itself.
+            modeRef.current = 'normal';
+            setMode('normal');
+        }
+        setRealStats({ ...emptyReal, martingale: martingaleRef.current?.snapshot() ?? null });
+        setRealMessage('Waiting: a real contract is bought only when the Gate says RUN BOT 93.');
         // Shadow entries only come from live monitoring, so it has to be on.
         setMonitoring(true);
         if (run_panel) run_panel.run_id = `bot93-gate-${Date.now()}`;
@@ -244,18 +281,33 @@ const Bot93Gate = () => {
         setRealRunning(true);
     }, [client, run_panel]);
 
-    // Called once per shadow entry, on the same tick the shadow contract opens. One real buy per entry, never retried
-    // (a retry would land on a later tick than the shadow run it is meant to mirror).
-    placeRealTradeRef.current = async entry => {
+    // Called once per shadow entry, on the same tick the shadow contract opens. The real twin is bought only when the Gate
+    // itself says RUN, only when no real contract is still open and no cooldown is running. Never retried (a retry would
+    // land on a later tick than the shadow run it is meant to mirror).
+    placeRealTradeRef.current = async (entry, gate) => {
         if (!realRunningRef.current || !entry) return;
         const key = `${entry.symbol}:${entry.entryEpoch}`;
         if (boughtKeysRef.current.has(key)) return;
+        if (gate && !gate.run) {
+            setRealMessage(`Waiting: the Gate says DO NOT RUN on ${entry.symbol} (${gate.reason}). Shadow run only, nothing bought.`);
+            return;
+        }
+        if (buyInFlightRef.current || [...realTradesRef.current.values()].some(trade => !trade.settled)) {
+            setRealMessage(`Waiting: the previous real contract is still open, so ${entry.symbol} stays a shadow run.`);
+            return;
+        }
+        const cooldownLeftMs = cooldownUntilRef.current - Date.now();
+        if (cooldownLeftMs > 0) {
+            setRealMessage(`Cooldown after ${realConfigRef.current.cooldownAfter} losses in a row: ${Math.ceil(cooldownLeftMs / 1000)} s left, ${entry.symbol} stays a shadow run.`);
+            return;
+        }
         boughtKeysRef.current.add(key);
-        const stake = readMoney(realConfigRef.current.stake);
+        const stake = readMoney(martingaleRef.current ? martingaleRef.current.stake : realConfigRef.current.stake);
         if (stake === null) {
             stopReal('Stopped: the stake is not a valid amount.');
             return;
         }
+        buyInFlightRef.current = true;
         const currency = client?.currency || 'USD';
         try {
             const bought = await PremiumDerivApiService.buyNow(buildBuyParameters(entry, stake, currency), stake);
@@ -275,12 +327,12 @@ const Bot93Gate = () => {
                 date_start: Math.floor(Date.now() / 1000),
             };
             buyFailuresRef.current = 0;
-            realTradesRef.current.set(contractId, { key, payload, settled: false });
+            realTradesRef.current.set(contractId, { key, payload, stake, settled: false });
             publishToRunPanel(payload);
             run_panel?.setHasOpenContract?.(true);
             run_panel?.setContractStage?.(contract_stages.PURCHASE_RECEIVED);
             refreshRealStats();
-            setRealMessage(`Bought Under ${entry.barrier} on ${entry.symbol} ${Date.now() - entry.createdAt} ms after its entry tick arrived.`);
+            setRealMessage(`Bought Under ${entry.barrier} on ${entry.symbol}, stake ${stake}, ${Date.now() - entry.createdAt} ms after its entry tick arrived.`);
         } catch (error) {
             const message = tradingErrorMessage(error);
             buyFailuresRef.current += 1;
@@ -290,6 +342,8 @@ const Bot93Gate = () => {
             } else {
                 setRealMessage(`Skipped ${entry.symbol}: ${message}`);
             }
+        } finally {
+            buyInFlightRef.current = false;
         }
     };
 
@@ -327,6 +381,22 @@ const Bot93Gate = () => {
             extra: { currency: trade.payload.currency, profit: result.profit },
         });
 
+        let martingaleOutcome = null;
+        if (martingaleRef.current) {
+            martingaleOutcome = martingaleRef.current.onResult({ won: result.won, profit: result.profit, stake: trade.stake });
+            if (martingaleOutcome.cooldown) {
+                const config = realConfigRef.current;
+                const ticks = positiveInt(config.cooldownTicks, MARTINGALE_DEFAULTS.cooldownTicks);
+                // Bot 93 counts ticks of its market; a tick is about a second on the 1s indices.
+                cooldownUntilRef.current = Date.now() + ticks * 1000;
+            }
+            // NORMAL (Under 7) / RECOVERY (Under 6) follows the martingale, as in Bot 93.
+            const nextMode = martingaleRef.current.inRecovery ? 'recovery' : 'normal';
+            modeRef.current = nextMode;
+            setMode(nextMode);
+            refreshRealStats();
+        }
+
         const stillOpen = [...realTradesRef.current.values()].some(item => !item.settled);
         if (!stillOpen) {
             run_panel?.setHasOpenContract?.(false);
@@ -337,6 +407,8 @@ const Bot93Gate = () => {
         const limit = limitReached(ledgerRef.current.summary().profit, readLimit(config.takeProfit), readLimit(config.stopLoss));
         if (limit === 'take-profit') stopReal('Take profit reached: real trading stopped.');
         else if (limit === 'stop-loss') stopReal('Stop loss reached: real trading stopped.');
+        else if (martingaleOutcome?.stop === 'recovery-stop') stopReal('Recovery stop loss reached: real trading stopped.');
+        else if (martingaleOutcome?.reset === 'max-level') setRealMessage('Max loss level reached: martingale reset to the base stake.');
     }), [journal, publishToRunPanel, refreshRealStats, run_panel, stopReal]);
 
     // Stop pressed in the Run panel (or another engine started): stop mirroring.
@@ -382,6 +454,17 @@ const Bot93Gate = () => {
         }, PERSIST_DELAY_MS);
     }, [persistHistory]);
 
+    // The Gate's own shadow-performance brake (3 straight shadow losses, or 7 of the last 10), for the current mode and minimum score.
+    const getShadowRisk = useCallback(() => {
+        const compatibleShadow = resultsRef.current.filter(result => result.mode === modeRef.current && Number(result.minScorePct) === Number(minScoreRef.current));
+        const recentShadow = compatibleShadow.slice(-10);
+        let shadowLossStreak = 0;
+        for (let index = compatibleShadow.length - 1; index >= 0 && !compatibleShadow[index].won; index -= 1) shadowLossStreak += 1;
+        const recentShadowLosses = recentShadow.filter(result => !result.won).length;
+        const shadowRisk = compatibleShadow.length >= 5 && (shadowLossStreak >= 3 || (recentShadow.length >= 10 && recentShadowLosses >= 7));
+        return { shadowRisk, shadowLossStreak, recentShadow, recentShadowLosses };
+    }, []);
+
     const refreshSnapshot = useCallback(() => {
         const now = Date.now();
         if (pendingRef.current && now - Number(pendingRef.current.entryEpoch) > BOT93_DEFAULTS.staleAfterMs) {
@@ -418,12 +501,7 @@ const Bot93Gate = () => {
         const patternRows = rows.filter(row => row.replay?.fired && row.score?.ready && row.fresh);
         const bestPattern = patternRows.sort((a, b) => (b.score?.scorePct ?? 0) - (a.score?.scorePct ?? 0))[0] || null;
         const pending = pendingRef.current;
-        const compatibleShadow = resultsRef.current.filter(result => result.mode === modeRef.current && Number(result.minScorePct) === Number(minScoreRef.current));
-        const recentShadow = compatibleShadow.slice(-10);
-        let shadowLossStreak = 0;
-        for (let index = compatibleShadow.length - 1; index >= 0 && !compatibleShadow[index].won; index -= 1) shadowLossStreak += 1;
-        const recentShadowLosses = recentShadow.filter(result => !result.won).length;
-        const shadowRisk = compatibleShadow.length >= 5 && (shadowLossStreak >= 3 || (recentShadow.length >= 10 && recentShadowLosses >= 7));
+        const { shadowRisk, shadowLossStreak, recentShadow, recentShadowLosses } = getShadowRisk();
         let decision = 'WAIT';
         let reasons = [];
 
@@ -465,7 +543,7 @@ const Bot93Gate = () => {
         }
 
         setSnapshot({ rows, decision, candidate: candidate || bestPattern, reasons, updatedAt: now, pending, shadowRisk, shadowLossStreak });
-    }, [persistShadow]);
+    }, [getShadowRisk, persistShadow]);
 
     useEffect(() => {
         try { window.localStorage.setItem('apex-bot93-gate-mode', mode); } catch { /* storage unavailable */ }
@@ -591,8 +669,13 @@ const Bot93Gate = () => {
                     setShadowStats(previous => ({ ...previous, pending: pendingRef.current }));
                     setLastEvent({ type: 'ENTRY', symbol: candidate.symbol, entryDigit: entry.d, barrier: candidate.barrier, score: candidate.score.scorePct, minScorePct: minScoreRef.current, entryEpoch: entry.t });
                     persistShadow();
-                    // Same moment, same market, same barrier: the real twin of this shadow contract.
-                    void placeRealTradeRef.current?.({ ...pendingRef.current });
+                    // The real twin of this shadow contract, bought only if the Gate itself says RUN at this moment.
+                    const risk = getShadowRisk();
+                    const gateRun = Boolean(candidate.gateEligible) && !risk.shadowRisk;
+                    const gateReason = risk.shadowRisk
+                        ? `shadow replay has ${risk.shadowLossStreak} losses in a row`
+                        : candidate.reasons?.[0] || 'a regime-risk check failed';
+                    void placeRealTradeRef.current?.({ ...pendingRef.current }, { run: gateRun, reason: gateReason });
                 }
             }
 
@@ -628,7 +711,7 @@ const Bot93Gate = () => {
             persistHistory();
             persistShadow();
         };
-    }, [monitoring, persistHistory, persistShadow, refreshSnapshot, schedulePersist]);
+    }, [getShadowRisk, monitoring, persistHistory, persistShadow, refreshSnapshot, schedulePersist]);
 
     const selected = useMemo(
         () => snapshot.rows.find(row => row.symbol === selectedSymbol) || snapshot.candidate || null,
@@ -687,11 +770,11 @@ const Bot93Gate = () => {
             <div className='b93-gate__toolbar'>
                 <div className='b93-gate__mode'>
                     <label htmlFor='b93-mode'>BOT 93 STATE</label>
-                    <select id='b93-mode' value={mode} onChange={event => setMode(event.target.value)}>
+                    <select id='b93-mode' value={mode} disabled={realRunning && realConfig.martingale} onChange={event => setMode(event.target.value)}>
                         <option value='normal'>Normal · Under 7</option>
                         <option value='recovery'>Recovery · Under 6</option>
                     </select>
-                    <small>Set this to match Bot 93’s actual Blockly state.</small>
+                    <small>{realRunning && realConfig.martingale ? 'Controlled by the real-trading split martingale.' : 'Set this to match Bot 93’s actual Blockly state.'}</small>
                 </div>
                 <label className='b93-gate__cooldown'>
                     <input type='checkbox' checked={cooldownActive} onChange={event => setCooldownActive(event.target.checked)} />
@@ -725,14 +808,14 @@ const Bot93Gate = () => {
                 <div className='b93-gate__section-head'>
                     <div>
                         <h3>REAL TRADING · MIRROR EVERY SHADOW RUN</h3>
-                        <span>While ON, each new shadow contract is also bought for real (same market, same Under barrier, 1 tick) and appears in the Run panel.</span>
+                        <span>While ON, a real contract (same market, same Under barrier, 1 tick) is bought only at the moments this Gate says RUN BOT 93. WAIT and DO NOT RUN buy nothing. Results appear in the Run panel.</span>
                     </div>
                     <span className={`b93-gate__mode-pill${client?.is_virtual ? ' b93-gate__mode-pill--good' : ''}`}>
                         {client?.loginid ? `${client.loginid} · ${client.is_virtual ? 'DEMO' : 'REAL'} · ${client.currency}` : 'NOT LOGGED IN'}
                     </span>
                 </div>
                 <div className='b93-gate__real-controls'>
-                    <label><span>STAKE PER RUN</span>
+                    <label><span>{realConfig.martingale ? 'BASE STAKE' : 'STAKE PER RUN'}</span>
                         <input type='number' min='0.35' step='0.05' value={realConfig.stake} disabled={realRunning} onChange={event => setRealConfig({ ...realConfig, stake: event.target.value })} />
                     </label>
                     <label><span>TAKE PROFIT (0 = OFF)</span>
@@ -745,6 +828,33 @@ const Bot93Gate = () => {
                         {realRunning ? 'STOP REAL TRADING' : 'START REAL TRADING'}
                     </button>
                 </div>
+                <div className='b93-gate__real-controls'>
+                    <label className='b93-gate__cooldown'>
+                        <input type='checkbox' checked={realConfig.martingale} disabled={realRunning} onChange={event => setRealConfig({ ...realConfig, martingale: event.target.checked })} />
+                        <span>Split martingale (Bot 93 recovery: Under 6, loss won back in parts)</span>
+                    </label>
+                    {realConfig.martingale && [
+                        ['parts', 'SPLIT PARTS', '1'],
+                        ['capMult', 'STAKE CAP × BASE', '1'],
+                        ['maxLossLevel', 'MAX LOSS LEVEL', '1'],
+                        ['recStopMult', 'RECOVERY STOP × BASE', '1'],
+                        ['cooldownAfter', 'COOLDOWN AFTER LOSSES', '1'],
+                        ['cooldownTicks', 'COOLDOWN TICKS', '1'],
+                    ].map(([field, label, min]) => (
+                        <label key={field}><span>{label}</span>
+                            <input type='number' min={min} step='1' value={realConfig[field]} disabled={realRunning} onChange={event => setRealConfig({ ...realConfig, [field]: event.target.value })} />
+                        </label>
+                    ))}
+                </div>
+                {realRunning && (
+                    <div className='b93-gate__real-note'>
+                        {realStats.martingale
+                            ? `${realStats.martingale.inRecovery ? `RECOVERY · UNDER 6 · ${realStats.martingale.accLoss.toFixed(2)} to recover · win ${realStats.martingale.winsInRec}/${realStats.martingale.parts} · loss level ${realStats.martingale.lossLevel}` : 'NORMAL · UNDER 7'} · next stake ${Number(realStats.martingale.stake).toFixed(2)}`
+                            : `Flat stake ${realConfig.stake} · ${mode === 'recovery' ? 'UNDER 6' : 'UNDER 7'}`}
+                        {cooldownUntilRef.current > Date.now() ? ` · COOLDOWN ${Math.ceil((cooldownUntilRef.current - Date.now()) / 1000)} s` : ''}
+                        {' · Gate: '}{snapshot.decision === 'RUN' ? 'RUN' : snapshot.decision === 'NO' ? 'DO NOT RUN' : 'WAIT'}
+                    </div>
+                )}
                 <div className='b93-gate__stats'>
                     <div><span>REAL RUNS</span><strong>{realStats.runs}</strong><small>{realStats.open ? `${realStats.open} still open` : 'Settled contracts this session'}</small></div>
                     <div><span>REAL WINS</span><strong className='is-good'>{realStats.wins}</strong><small>Won on your account</small></div>
@@ -869,7 +979,7 @@ const Bot93Gate = () => {
             )}
 
             <footer className='b93-gate__footnote'>
-                This tool never starts Bot 93 itself. It places trades only while you have switched REAL TRADING on: then every shadow contract is also bought as a real one-tick Under contract on the account you are logged into (demo or real money), and the result counts in the Run panel. The RUN / DO NOT RUN advice does not filter those trades; every shadow run is mirrored. The real contract’s result is decided by Deriv’s own exit tick, so it can differ from its shadow twin; the SAME RESULT counter shows how often it matched. Shadow results are a capped 250-contract rolling sample. “RUN BOT 93” requires the original Masika score, entry replay, risk checks and independent lower-digit dominance layer to pass; you still start Bot 93 yourself in Free Bots. Lower-regime confidence is a historical evidence score, not a probability that the next tick will be low. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and all regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY, cooldown and recovery-stop controls to match Bot 93’s actual internal state. Match the minimum-score control to Bot 93. Keep its reference Under 7 / recovery Under 6, ConfirmCount 2, MinLosingDigits 1, MaxWait 20 and 60-tick replay settings unchanged; this gate does not introspect Blockly's private runtime variables.
+                This tool never starts Bot 93 itself. It places trades only while you have switched REAL TRADING on: then every shadow contract is also bought as a real one-tick Under contract on the account you are logged into (demo or real money), and the result counts in the Run panel. Real contracts are bought only when this Gate says RUN BOT 93, one at a time, and the optional split martingale (Bot 93’s own rules: loss won back over 3 wins on Under 6, stake cap, max loss level, recovery stop, cooldown after 3 losses) sizes the stake and switches NORMAL / RECOVERY. The real contract’s result is decided by Deriv’s own exit tick, so it can differ from its shadow twin; the SAME RESULT counter shows how often it matched. Shadow results are a capped 250-contract rolling sample. “RUN BOT 93” requires the original Masika score, entry replay, risk checks and independent lower-digit dominance layer to pass; you still start Bot 93 yourself in Free Bots. Lower-regime confidence is a historical evidence score, not a probability that the next tick will be low. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and all regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY, cooldown and recovery-stop controls to match Bot 93’s actual internal state. Match the minimum-score control to Bot 93. Keep its reference Under 7 / recovery Under 6, ConfirmCount 2, MinLosingDigits 1, MaxWait 20 and 60-tick replay settings unchanged; this gate does not introspect Blockly's private runtime variables.
             </footer>
         </section>
     );

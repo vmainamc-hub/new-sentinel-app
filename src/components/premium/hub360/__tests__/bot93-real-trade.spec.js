@@ -1,6 +1,7 @@
 import {
     buildBuyParameters,
     createRealLedger,
+    createSplitMartingale,
     isContractSettled,
     limitReached,
     readLimit,
@@ -90,5 +91,86 @@ describe('Bot 93 real-trade mirror: ledger', () => {
         // a shadow with no real twin is ignored
         ledger.recordShadow('c', { won: false, exitMs: 7000 });
         expect(ledger.summary()).toMatchObject({ runs: 2, compared: 2, sameResult: 1, differentResult: 1, differentTick: 1 });
+    });
+});
+
+describe('Bot 93 split martingale (same rules as the bot)', () => {
+    const loss = stake => ({ won: false, profit: -stake, stake });
+    const win = (stake, ratio = 0.58) => ({ won: true, profit: Math.round(stake * ratio * 100) / 100, stake });
+
+    test('starts at the base stake in normal state', () => {
+        const m = createSplitMartingale(1);
+        expect(m.stake).toBe(1);
+        expect(m.inRecovery).toBe(false);
+    });
+
+    test('a loss enters recovery and splits the loss over 3 wins using the payout ratio', () => {
+        const m = createSplitMartingale(1);
+        m.onResult(loss(1));
+        expect(m.inRecovery).toBe(true);
+        // 1 + (1 / 3) / 0.58 = 1.5747
+        expect(m.stake).toBe(1.57);
+        expect(m.snapshot()).toMatchObject({ accLoss: 1, lossLevel: 1, winsInRec: 0 });
+    });
+
+    test('recovery wins shrink the remaining loss and return to base when recovered', () => {
+        const m = createSplitMartingale(1);
+        m.onResult(loss(1));
+        // one win at the first recovery stake wins back only part of the loss (0.91 of 1): still in recovery
+        const part = m.onResult(win(1.57));
+        expect(part.reset).toBeNull();
+        expect(m.inRecovery).toBe(true);
+        expect(m.snapshot()).toMatchObject({ accLoss: 0.09, winsInRec: 1 });
+        // a win that covers the rest clears the loss: back to base stake and Under 7
+        const done = m.onResult({ won: true, profit: 0.2, stake: 1.1 });
+        expect(done.reset).toBe('recovered');
+        expect(m.stake).toBe(1);
+        expect(m.inRecovery).toBe(false);
+
+        const n = createSplitMartingale(1);
+        n.onResult(loss(1));
+        n.onResult(loss(1.57));
+        expect(n.snapshot().accLoss).toBe(2.57);
+        const partial = n.onResult({ won: true, profit: 0.5, stake: 2.5 });
+        expect(partial.reset).toBeNull();
+        expect(n.inRecovery).toBe(true);
+        expect(n.snapshot()).toMatchObject({ winsInRec: 1, lossLevel: 0 });
+        // loss 2.07 over 2 parts left, learned ratio 0.5/2.5 = 0.2 -> 1 + 2.07 / 2 / 0.2
+        expect(n.stake).toBe(6.18);
+    });
+
+    test('never above the cap and never below the base stake', () => {
+        const m = createSplitMartingale(1, { maxLossLevel: 99, recStopMult: 9999 });
+        for (let i = 0; i < 12; i += 1) m.onResult(loss(m.stake));
+        expect(m.stake).toBe(15);
+        const small = createSplitMartingale(2);
+        small.onResult(win(2));
+        expect(small.stake).toBe(2);
+    });
+
+    test('resets the loss after more than the max loss level', () => {
+        const m = createSplitMartingale(1, { maxLossLevel: 2, recStopMult: 9999 });
+        m.onResult(loss(1));
+        m.onResult(loss(m.stake));
+        const third = m.onResult(loss(m.stake));
+        expect(third.reset).toBe('max-level');
+        expect(m.stake).toBe(1);
+        expect(m.snapshot().accLoss).toBe(0);
+        expect(m.inRecovery).toBe(true); // Bot 93 keeps recovery until the next win
+    });
+
+    test('recovery stop when the loss reaches the stop multiple', () => {
+        const m = createSplitMartingale(1, { recStopMult: 3, maxLossLevel: 99 });
+        expect(m.onResult(loss(1)).stop).toBeNull();
+        expect(m.onResult(loss(m.stake)).stop).toBeNull(); // 1 + 1.57 = 2.57
+        expect(m.onResult(loss(m.stake)).stop).toBe('recovery-stop');
+    });
+
+    test('three losses in a row ask for the cooldown, then the count restarts', () => {
+        const m = createSplitMartingale(1, { maxLossLevel: 99, recStopMult: 9999 });
+        expect(m.onResult(loss(1)).cooldown).toBe(false);
+        expect(m.onResult(loss(m.stake)).cooldown).toBe(false);
+        expect(m.onResult(loss(m.stake)).cooldown).toBe(true);
+        expect(m.onResult(loss(m.stake)).cooldown).toBe(false);
     });
 });
