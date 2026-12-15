@@ -86,7 +86,7 @@ describe('Bot 93 five-check score and regime measurements', () => {
     });
 
     test('recovery mode applies the Under 6 recent-window condition', () => {
-        const digits = Array(990).fill(1).concat([6, 7, 8, 9, 6, 7, 8, 9, 6, 7]);
+        const digits = Array(990).fill(1).concat([3, 7, 8, 9, 3, 7, 8, 9, 3, 7]);
         const result = assessBot93Market(digits, { mode: 'recovery' });
         expect(result.barrier).toBe(6);
         expect(result.recoveryWins).toBe(3);
