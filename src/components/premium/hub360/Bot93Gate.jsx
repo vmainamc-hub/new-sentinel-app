@@ -92,7 +92,8 @@ const Bot93Gate = () => {
         };
     });
     const [lastEvent, setLastEvent] = useState(null);
-    const historiesRef = useRef(loadHistory());
+    const historiesRef = useRef(null);
+    if (!historiesRef.current) historiesRef.current = loadHistory();
     const modeRef = useRef(mode);
     const cooldownRef = useRef(cooldownActive);
     const pendingRef = useRef(initialShadow.pending);
