@@ -74,7 +74,10 @@ const Bot93Gate = () => {
         try { return window.localStorage.getItem('apex-bot93-gate-mode') === 'recovery' ? 'recovery' : 'normal'; }
         catch { return 'normal'; }
     });
-    const [cooldownActive, setCooldownActive] = useState(false);
+    const [cooldownActive, setCooldownActive] = useState(() => {
+        try { return window.localStorage.getItem('apex-bot93-gate-cooldown') === 'true'; }
+        catch { return false; }
+    });
     const [minScorePct, setMinScorePct] = useState(() => {
         try {
             const raw = window.localStorage.getItem('apex-bot93-gate-min-score');
@@ -233,6 +236,10 @@ const Bot93Gate = () => {
     useEffect(() => {
         try { window.localStorage.setItem('apex-bot93-gate-min-score', String(minScorePct)); } catch { /* storage unavailable */ }
     }, [minScorePct]);
+
+    useEffect(() => {
+        try { window.localStorage.setItem('apex-bot93-gate-cooldown', String(cooldownActive)); } catch { /* storage unavailable */ }
+    }, [cooldownActive]);
 
     useEffect(() => {
         if (!monitoring) {
