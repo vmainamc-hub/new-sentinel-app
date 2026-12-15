@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import AiScan from './AiScan';
+import Bot93Gate from './Bot93Gate';
 import Dualbot from './Dualbot';
 import EliteFlow from './EliteFlow';
 import Higherlower from './Higherlower';
@@ -7,6 +8,7 @@ import Oracle from './Oracle';
 
 const TABS = [
     { id: 'aiscan', label: 'AI Scan', Component: AiScan },
+    { id: 'bot93-gate', label: 'Bot 93 Gate', Component: Bot93Gate },
     { id: 'oracle', label: 'Oracle Tool', Component: Oracle },
     { id: 'over5under4', label: 'Over5/Under4', Component: Dualbot },
     { id: 'elite', label: 'Elite Flow', Component: EliteFlow },
