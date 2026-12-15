@@ -486,6 +486,7 @@ const Bot93Gate = () => {
                         <div className='b93-gate__metric'><span>MARKOV P(UNDER | UNDER)</span><strong>{selected.markov?.underAfterUnder === null ? '—' : `${(selected.markov.underAfterUnder * 100).toFixed(1)}%`}</strong><small>{selected.markov?.transitions ?? 0} transitions · conditional, not predictive certainty</small></div>
                         <div className='b93-gate__metric'><span>KALMAN UNDER-RATE</span><strong>{selected.kalman ? `${selected.kalman.estimate.toFixed(1)}%` : '—'}</strong><small>{selected.kalman ? `Trend ${selected.kalman.trend >= 0 ? '+' : ''}${selected.kalman.trend.toFixed(1)} pp · ±${selected.kalman.standardError.toFixed(1)} pp` : 'Collecting rate blocks'}</small></div>
                         <div className='b93-gate__metric'><span>LOSS CUSUM</span><strong>{selected.lossCusum.toFixed(2)}</strong><small>Persistent loss-pressure detector · block at 6</small></div>
+                        <div className='b93-gate__metric'><span>LOSS ACCELERATION</span><strong>{selected.lossAcceleration === null ? '—' : `${selected.lossAcceleration >= 0 ? '+' : ''}${(selected.lossAcceleration * 100).toFixed(1)} pp`}</strong><small>Latest 100 vs preceding 100 · block at +20 pp</small></div>
                     </div>
                     <div className='b93-gate__rolling'>
                         <div className='b93-gate__rolling-head'><b>ROLLING UNDER WINDOWS</b><span>Observed Under win share · entropy shown as H</span></div>
