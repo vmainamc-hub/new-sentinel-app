@@ -2,6 +2,7 @@ import {
     assessBot93Market,
     computeBayesianRate,
     computeKalmanUnderRate,
+    computeLossAcceleration,
     computeLossCusum,
     computeMarkovStats,
     computeMasikaScore,
@@ -115,6 +116,12 @@ describe('Bot 93 five-check score and regime measurements', () => {
         expect(result.underAfterUnder).toBeCloseTo(1 / 3, 8);
         expect(result.underAfterNonUnder).toBe(1);
         expect(result.transitions).toBe(5);
+    });
+
+    test('loss acceleration compares the latest 100 ticks with the preceding 100', () => {
+        const digits = [...Array(100).fill(1), ...Array(100).fill(9)];
+        expect(computeLossAcceleration(digits, 7, 100)).toBe(1);
+        expect(computeLossAcceleration(Array(100).fill(9), 7, 100)).toBeNull();
     });
 
     test('CUSUM rises during a sustained loss sequence', () => {
