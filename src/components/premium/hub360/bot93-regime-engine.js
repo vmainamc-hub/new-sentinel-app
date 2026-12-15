@@ -422,7 +422,7 @@ export const computeLowerDigitRegime = (input, barrier = 7, options = {}) => {
     const sustainedRate = byWindow[500].rate;
     const filteredRate = kalman?.estimate === undefined ? null : kalman.estimate / 100;
     const weak = recentRate < baseline - 0.03 || sustainedRate < baseline - 0.02 || (filteredRate !== null && filteredRate < baseline - 0.02);
-    const dominant = score >= 65 && recentRate >= baseline && sustainedRate >= baseline && filteredRate !== null && filteredRate >= baseline && divergence !== null && divergence < 0.12;
+    const dominant = score >= 65 && recentRate >= baseline + 0.02 && sustainedRate >= baseline && filteredRate !== null && filteredRate >= baseline + 0.01 && divergence !== null && divergence < 0.12;
     const label = dominant ? 'LOWER-DIGIT DOMINANCE' : weak ? 'LOWER-DIGIT WEAKNESS' : score >= 40 ? 'LOWER-DIGIT TRANSITION' : 'MIXED / UNCONFIRMED';
     const reasons = [];
     if (!dominant) reasons.push(weak ? 'Recent or sustained Under share is below its theoretical baseline.' : 'Lower-digit evidence is not yet consistent across the required windows.');
