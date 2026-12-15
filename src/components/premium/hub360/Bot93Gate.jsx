@@ -183,7 +183,7 @@ const Bot93Gate = () => {
         let shadowLossStreak = 0;
         for (let index = compatibleShadow.length - 1; index >= 0 && !compatibleShadow[index].won; index -= 1) shadowLossStreak += 1;
         const recentShadowLosses = recentShadow.filter(result => !result.won).length;
-        const shadowRisk = resultsRef.current.length >= 5 && (shadowLossStreak >= 3 || (recentShadow.length >= 10 && recentShadowLosses >= 7));
+        const shadowRisk = compatibleShadow.length >= 5 && (shadowLossStreak >= 3 || (recentShadow.length >= 10 && recentShadowLosses >= 7));
         let decision = 'WAIT';
         let reasons = [];
 
