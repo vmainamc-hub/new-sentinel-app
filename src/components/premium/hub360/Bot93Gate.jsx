@@ -424,11 +424,11 @@ const Bot93Gate = () => {
                 </div>
             </header>
 
-            <div className={`b93-gate__decision b93-gate__decision--${snapshot.decision.toLowerCase()}`}>
+            <div className={`b93-gate__decision b93-gate__decision--${monitoring ? snapshot.decision.toLowerCase() : 'wait'}`}>
                 <div className='b93-gate__decision-main'>
                     <span className='b93-gate__decision-kicker'>CURRENT RECOMMENDATION</span>
                     <strong>{monitoring ? decisionLabel : 'MONITORING STOPPED'}</strong>
-                    <span>{snapshot.candidate ? `${snapshot.candidate.symbol} · ${snapshot.candidate.mode === 'recovery' ? 'UNDER 6' : 'UNDER 7'} · SCORE ${snapshot.candidate.score?.scorePct ?? 0}%` : 'No currently qualified Bot 93 market'}</span>
+                    <span>{!monitoring ? 'Start monitoring to obtain a current recommendation' : snapshot.candidate ? `${snapshot.candidate.symbol} · ${snapshot.candidate.mode === 'recovery' ? 'UNDER 6' : 'UNDER 7'} · SCORE ${snapshot.candidate.score?.scorePct ?? 0}%` : 'No currently qualified Bot 93 market'}</span>
                 </div>
                 <div className='b93-gate__decision-reasons'>
                     {snapshot.reasons.slice(0, 3).map((reason, index) => <div key={index}>{reason}</div>)}
