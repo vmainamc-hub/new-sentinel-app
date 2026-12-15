@@ -125,7 +125,7 @@ export const computeMasikaScore = (input, options = {}) => {
         { id: 'red-digit-low', label: 'Least-frequent digit is 0–5', points: 20, passed: redDigit <= 5, detail: `Digit ${redDigit} · ${counts[redDigit]} / ${scoreWindow.length}` },
         { id: 'digit-zero-below', label: 'Digit 0 below 10%', points: 15, passed: digit0Pct < 10, detail: `${digit0Pct.toFixed(2)}%` },
         { id: 'digit-nine-high-falling', label: 'Digit 9 above 10.3% and falling', points: 15, passed: digit9Pct > 10.3 && recent9 < previous9, detail: `${digit9Pct.toFixed(2)}% · recent ${recent9} vs previous ${previous9}` },
-        { id: 'rising-digit-low', label: 'Most-increasing digit is 0–5', points: 20, passed: riseDigit <= 5, detail: riseDigit < 0 ? 'No digit gained more than 0.5 counts' : `Digit ${riseDigit} · +${riseGain} vs previous 300` },
+        { id: 'rising-digit-low', label: 'Most-increasing digit is 0–5', points: 20, passed: riseDigit >= 0 && riseDigit <= 5, detail: riseDigit < 0 ? 'No digit gained more than 0.5 counts' : `Digit ${riseDigit} · +${riseGain} vs previous 300` },
     ];
     const score = components.reduce((total, component) => total + (component.passed ? component.points : 0), 0);
 
