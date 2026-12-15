@@ -433,9 +433,9 @@ const Bot93Gate = () => {
             </div>
 
             <div className='b93-gate__stats'>
-                <div><span>SHADOW CONTRACTS</span><strong>{shadowStats.trades}</strong><small>Completed one-tick trades</small></div>
-                <div><span>SHADOW WINS</span><strong className='is-good'>{shadowStats.wins}</strong><small>{shadowStats.winRate === null ? 'No settled trades' : `${shadowStats.winRate.toFixed(1)}% win rate`}</small></div>
-                <div><span>SHADOW LOSSES</span><strong className='is-bad'>{shadowStats.losses}</strong><small>Non-overlapping entry / exit pairs</small></div>
+                <div><span>RECENT SHADOW CONTRACTS</span><strong>{shadowStats.trades}</strong><small>Last 250 settled results retained</small></div>
+                <div><span>SHADOW WINS</span><strong className='is-good'>{shadowStats.wins}</strong><small>{shadowStats.winRate === null ? 'No settled trades' : `${shadowStats.winRate.toFixed(1)}% of retained sample`}</small></div>
+                <div><span>SHADOW LOSSES</span><strong className='is-bad'>{shadowStats.losses}</strong><small>Within the retained 250-contract sample</small></div>
                 <div><span>PENDING</span><strong>{shadowStats.pending ? '1' : '0'}</strong><small>{shadowStats.pending ? `${shadowStats.pending.symbol} · awaiting exit tick` : 'No open shadow contract'}</small></div>
                 <div><span>SHADOW LOSS RUN</span><strong className={snapshot.shadowRisk ? 'is-bad' : ''}>{snapshot.shadowLossStreak ?? 0}</strong><small>Blocks at 3 straight or 7/10 losses</small></div>
             </div>
@@ -526,7 +526,7 @@ const Bot93Gate = () => {
             )}
 
             <footer className='b93-gate__footnote'>
-                This tool does not start Bot 93 or place trades. “RUN BOT 93” means the observed entry, original Masika score and added risk gates currently pass; you still start Bot 93 yourself in Free Bots. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and CUSUM / regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY and cooldown to match Bot 93’s actual internal state. Keep Bot 93 on its reference Under 7 / recovery Under 6 settings for this gate to remain aligned.
+                This tool does not start Bot 93 or place trades. Shadow results are a capped 250-contract rolling sample. “RUN BOT 93” means the observed entry, original Masika score and added risk gates currently pass; you still start Bot 93 yourself in Free Bots. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and CUSUM / regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY and cooldown to match Bot 93’s actual internal state. Keep Bot 93 on its reference Under 7 / recovery Under 6 settings for this gate to remain aligned.
             </footer>
         </section>
     );
