@@ -178,9 +178,10 @@ const Bot93Gate = () => {
         const patternRows = rows.filter(row => row.replay?.fired && row.score?.ready && row.fresh);
         const bestPattern = patternRows.sort((a, b) => (b.score?.scorePct ?? 0) - (a.score?.scorePct ?? 0))[0] || null;
         const pending = pendingRef.current;
-        const recentShadow = resultsRef.current.slice(-10);
+        const compatibleShadow = resultsRef.current.filter(result => result.mode === modeRef.current && Number(result.minScorePct) === Number(minScoreRef.current));
+        const recentShadow = compatibleShadow.slice(-10);
         let shadowLossStreak = 0;
-        for (let index = resultsRef.current.length - 1; index >= 0 && !resultsRef.current[index].won; index -= 1) shadowLossStreak += 1;
+        for (let index = compatibleShadow.length - 1; index >= 0 && !compatibleShadow[index].won; index -= 1) shadowLossStreak += 1;
         const recentShadowLosses = recentShadow.filter(result => !result.won).length;
         const shadowRisk = resultsRef.current.length >= 5 && (shadowLossStreak >= 3 || (recentShadow.length >= 10 && recentShadowLosses >= 7));
         let decision = 'WAIT';
@@ -271,6 +272,7 @@ const Bot93Gate = () => {
                     exitDigit: digit,
                     barrier: pending.barrier,
                     mode: pending.mode,
+                    minScorePct: pending.minScorePct,
                     score: pending.score,
                     won,
                     entryEpoch: pending.entryEpoch,
@@ -329,12 +331,13 @@ const Bot93Gate = () => {
                         entryEpoch: entry.t,
                         barrier: candidate.barrier,
                         mode: candidate.mode,
+                        minScorePct: minScoreRef.current,
                         score: candidate.score.scorePct,
                     };
                     consumedRef.current[candidate.symbol] = entry.t;
                     lastMarketIndexRef.current = BOT93_MARKETS.indexOf(candidate.symbol);
                     setShadowStats(previous => ({ ...previous, pending: pendingRef.current }));
-                    setLastEvent({ type: 'ENTRY', symbol: candidate.symbol, entryDigit: entry.d, barrier: candidate.barrier, score: candidate.score.scorePct, entryEpoch: entry.t });
+                    setLastEvent({ type: 'ENTRY', symbol: candidate.symbol, entryDigit: entry.d, barrier: candidate.barrier, score: candidate.score.scorePct, minScorePct: minScoreRef.current, entryEpoch: entry.t });
                     persistShadow();
                 }
             }
@@ -546,7 +549,7 @@ const Bot93Gate = () => {
             )}
 
             <footer className='b93-gate__footnote'>
-                This tool does not start Bot 93 or place trades. Shadow results are a capped 250-contract rolling sample. “RUN BOT 93” means the observed entry, original Masika score and added risk gates currently pass; you still start Bot 93 yourself in Free Bots. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and CUSUM / regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY and cooldown to match Bot 93’s actual internal state. Keep Bot 93 on its reference Under 7 / recovery Under 6 settings for this gate to remain aligned.
+                This tool does not start Bot 93 or place trades. Shadow results are a capped 250-contract rolling sample. “RUN BOT 93” means the observed entry, original Masika score and added risk gates currently pass; you still start Bot 93 yourself in Free Bots. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and CUSUM / regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY and cooldown to match Bot 93’s actual internal state. Match the minimum-score control to Bot 93. Keep its reference Under 7 / recovery Under 6, ConfirmCount 2, MinLosingDigits 1, MaxWait 20 and 60-tick replay settings unchanged; this gate does not introspect Blockly's private runtime variables.
             </footer>
         </section>
     );
