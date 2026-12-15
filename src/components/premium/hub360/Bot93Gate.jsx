@@ -495,12 +495,12 @@ const Bot93Gate = () => {
                 </div>
                 <div className='b93-gate__table-scroll'>
                     <table className='b93-gate__table'>
-                        <thead><tr><th>MARKET</th><th>REGIME</th><th>MASIKA</th><th>ENTRY</th><th>DANGER</th><th>UNDER RATE</th><th>HISTORY</th><th>FEED</th></tr></thead>
+                        <thead><tr><th>MARKET</th><th>LOWER REGIME</th><th>MASIKA</th><th>ENTRY</th><th>DANGER</th><th>UNDER RATE</th><th>HISTORY</th><th>FEED</th></tr></thead>
                         <tbody>
                             {snapshot.rows.map(row => (
                                 <tr key={row.symbol} className={selectedSymbol === row.symbol ? 'is-selected' : ''} onClick={() => setSelectedSymbol(row.symbol)}>
                                     <td><b>{row.symbol}</b></td>
-                                    <td><span className='b93-tag'>{row.regime}</span></td>
+                                    <td><span className='b93-tag'>{row.lowerRegime?.label || row.regime}</span></td>
                                     <td><span className={`b93-score b93-score--${scoreTone(row.score?.scorePct ?? 0)}`}>{row.score?.ready ? `${row.score.scorePct}%` : '—'}</span></td>
                                     <td>{row.replay?.fired ? <span className='b93-entry b93-entry--yes'>CONFIRMED</span> : <span className='b93-entry'>—</span>}</td>
                                     <td><span className={row.danger >= 65 ? 'b93-danger is-high' : 'b93-danger'}>{row.danger}</span></td>
@@ -536,6 +536,32 @@ const Bot93Gate = () => {
                         <div className='b93-gate__metric'><span>LOSS CUSUM</span><strong>{selected.lossCusum.toFixed(2)}</strong><small>Persistent loss-pressure detector · block at 6</small></div>
                         <div className='b93-gate__metric'><span>LOSS ACCELERATION</span><strong>{selected.lossAcceleration === null ? '—' : `${selected.lossAcceleration >= 0 ? '+' : ''}${(selected.lossAcceleration * 100).toFixed(1)} pp`}</strong><small>Latest 100 vs preceding 100 · block at +20 pp</small></div>
                         <div className='b93-gate__metric'><span>DIGIT FLUCTUATION</span><strong>{selected.fluctuation ? `${selected.fluctuation.score.toFixed(0)}/100` : '—'}</strong><small>{selected.fluctuation ? `Mean move ${selected.fluctuation.meanAbsMove.toFixed(2)} · changes ${(selected.fluctuation.changeRate * 100).toFixed(1)}%` : 'Collecting transitions'}</small></div>
+                    </div>
+                    <div className='b93-gate__lower-regime'>
+                        <div className='b93-gate__section-head'>
+                            <div><h3>LOWER-DIGIT REGIME CONFIDENCE</h3><span>Independent evidence layer · baseline {(selected.lowerRegime?.baseline ?? selected.baseline * 100).toFixed(0)}%</span></div>
+                            <span className={selected.lowerRegime?.dominant ? 'b93-gate__mode-pill b93-gate__mode-pill--good' : 'b93-gate__danger-pill'}>{selected.lowerRegime?.label || 'COLLECTING HISTORY'} · {selected.lowerRegime?.score ?? '—'}/100</span>
+                        </div>
+                        <div className='b93-gate__window-grid'>
+                            {selected.lowerRegime?.rates?.map(item => (
+                                <div className='b93-gate__window' key={item.window}>
+                                    <span>{item.window} TICK CONFIRMATION</span>
+                                    <strong>{item.ready ? `${(item.rate * 100).toFixed(1)}%` : '—'}</strong>
+                                    <small>{item.sampleSize.toLocaleString()}/{item.window} observations</small>
+                                </div>
+                            ))}
+                        </div>
+                        <div className='b93-gate__checks'>
+                            <h4>POSITIVE LOWER-DIGIT EVIDENCE</h4>
+                            {selected.lowerRegime?.checks?.length ? selected.lowerRegime.checks.map(check => (
+                                <div className='b93-gate__check' key={check.id}>
+                                    <span className={check.passed ? 'is-pass' : 'is-fail'}>{check.passed ? 'PASS' : 'FAIL'}</span>
+                                    <div><b>{check.label}</b><small>{check.detail}</small></div>
+                                    <strong>{check.passed ? check.points : 0}/{check.points}</strong>
+                                </div>
+                            )) : <p>Collecting the 1,000-tick sample for this independent assessment.</p>}
+                            {selected.lowerRegime?.reasons?.map((reason, index) => <p key={index}>{reason}</p>)}
+                        </div>
                     </div>
                     <div className='b93-gate__rolling'>
                         <div className='b93-gate__rolling-head'><b>ROLLING UNDER WINDOWS</b><span>Observed Under win share · entropy shown as H</span></div>
@@ -576,7 +602,7 @@ const Bot93Gate = () => {
             )}
 
             <footer className='b93-gate__footnote'>
-                This tool does not start Bot 93 or place trades. Shadow results are a capped 250-contract rolling sample. “RUN BOT 93” means the observed entry, original Masika score and added risk gates currently pass; you still start Bot 93 yourself in Free Bots. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and CUSUM / regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY, cooldown and recovery-stop controls to match Bot 93’s actual internal state. Match the minimum-score control to Bot 93. Keep its reference Under 7 / recovery Under 6, ConfirmCount 2, MinLosingDigits 1, MaxWait 20 and 60-tick replay settings unchanged; this gate does not introspect Blockly's private runtime variables.
+                This tool does not start Bot 93 or place trades. Shadow results are a capped 250-contract rolling sample. “RUN BOT 93” requires the original Masika score, entry replay, risk checks and independent lower-digit dominance layer to pass; you still start Bot 93 yourself in Free Bots. Lower-regime confidence is a historical evidence score, not a probability that the next tick will be low. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and all regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY, cooldown and recovery-stop controls to match Bot 93’s actual internal state. Match the minimum-score control to Bot 93. Keep its reference Under 7 / recovery Under 6, ConfirmCount 2, MinLosingDigits 1, MaxWait 20 and 60-tick replay settings unchanged; this gate does not introspect Blockly's private runtime variables.
             </footer>
         </section>
     );
