@@ -453,7 +453,7 @@ const Bot93Gate = () => {
                 </label>
                 <div className='b93-gate__mode'>
                     <label htmlFor='b93-min-score'>MINIMUM SCORE %</label>
-                    <input id='b93-min-score' type='number' min='0' max='100' step='5' value={minScorePct} onChange={event => setMinScorePct(Math.min(100, Math.max(0, Number(event.target.value) || 0)))} />
+                    <input id='b93-min-score' type='number' min='0' max='100' step='5' value={minScorePct} onChange={event => setMinScorePct(event.target.value === '' ? BOT93_DEFAULTS.minScorePct : Math.min(100, Math.max(0, Number(event.target.value) || 0)))} />
                     <small>Match the setting in Bot 93</small>
                 </div>
                 <div className='b93-gate__meta'>
