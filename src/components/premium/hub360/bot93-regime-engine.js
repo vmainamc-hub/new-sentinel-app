@@ -444,6 +444,7 @@ export const assessBot93Market = (input, options = {}) => {
     if (divergence !== null && divergence >= cfg.shiftLimit) reasons.push('Recent digit distribution has shifted sharply');
     if (lossCusum >= 6) reasons.push('CUSUM detects sustained Under-contract losses');
     if (lossAcceleration !== null && lossAcceleration >= 0.20) reasons.push('Loss rate accelerated by at least 20 percentage points versus the preceding 100 ticks');
+    if (fluctuation?.score >= 80) reasons.push('Digit fluctuation is in the extreme range');
     if (danger >= cfg.dangerLimit) reasons.push(`Danger score ${danger}/100 exceeds the ${cfg.dangerLimit} limit`);
 
     return {
@@ -473,7 +474,7 @@ export const assessBot93Market = (input, options = {}) => {
         regime,
         reasons,
         strategyQualified: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady,
-        gateEligible: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady && divergence !== null && divergence < cfg.shiftLimit && lossCusum < 6 && (lossAcceleration === null || lossAcceleration < 0.20) && danger < cfg.dangerLimit,
+        gateEligible: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady && divergence !== null && divergence < cfg.shiftLimit && lossCusum < 6 && (lossAcceleration === null || lossAcceleration < 0.20) && fluctuation !== null && fluctuation.score < 80 && danger < cfg.dangerLimit,
     };
 };
 
