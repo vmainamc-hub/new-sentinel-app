@@ -291,6 +291,16 @@ export const computeMarkovStats = (input, barrier = 7) => {
     };
 };
 
+export const computeLossAcceleration = (input, barrier = 7, window = 100) => {
+    const digits = validDigits(input);
+    if (digits.length < window * 2) return null;
+    const recent = digits.slice(-window);
+    const previous = digits.slice(-window * 2, -window);
+    const recentLossRate = countWhere(recent, digit => digit >= barrier) / window;
+    const previousLossRate = countWhere(previous, digit => digit >= barrier) / window;
+    return recentLossRate - previousLossRate;
+};
+
 export const computeLossCusum = (input, barrier = 7) => {
     const digits = validDigits(input);
     const expectedLossRate = 1 - barrier / 10;
@@ -376,17 +386,19 @@ export const assessBot93Market = (input, options = {}) => {
     const rollingWindows = computeRollingWindows(digits, barrier);
     const lossRun = longestLosingRun(recent, barrier);
     const lossCusum = computeLossCusum(recent, barrier);
+    const lossAcceleration = computeLossAcceleration(digits, barrier, 100);
     const recoveryWins = countWhere(digits.slice(-cfg.recoveryWindow), digit => digit < cfg.recoveryBarrier);
     const recoveryReady = mode !== 'recovery' || (digits.length >= cfg.recoveryWindow && recoveryWins >= cfg.recoveryMinWins);
 
-    const shiftRisk = divergence === null ? 0 : clamp((divergence / cfg.shiftLimit) * 30, 0, 30);
+    const shiftRisk = divergence === null ? 0 : clamp((divergence / cfg.shiftLimit) * 25, 0, 25);
     const markovDeviation = markov.underAfterUnder === null ? 0 : Math.abs(markov.underAfterUnder - baseline);
-    const biasRisk = underRate === null ? 0 : clamp((Math.abs(underRate - baseline) / 0.18) * 10 + (markovDeviation / 0.25) * 5, 0, 15);
-    const runRisk = clamp((lossRun / 10) * 15, 0, 15);
-    const entropyRisk = entropy === null ? 0 : clamp(((0.98 - entropy) / 0.25) * 10, 0, 10);
-    const cusumRisk = clamp((lossCusum / 6) * 20, 0, 20);
+    const biasRisk = underRate === null ? 0 : clamp((Math.abs(underRate - baseline) / 0.18) * 8 + (markovDeviation / 0.25) * 4, 0, 12);
+    const runRisk = clamp((lossRun / 10) * 12, 0, 12);
+    const entropyRisk = entropy === null ? 0 : clamp(((0.98 - entropy) / 0.25) * 8, 0, 8);
+    const cusumRisk = clamp((lossCusum / 6) * 18, 0, 18);
+    const accelerationRisk = lossAcceleration === null ? 0 : clamp((Math.max(0, lossAcceleration) / 0.20) * 15, 0, 15);
     const sampleRisk = clamp(((cfg.scoreTicks - Math.min(digits.length, cfg.scoreTicks)) / cfg.scoreTicks) * 10, 0, 10);
-    const danger = Math.round(shiftRisk + biasRisk + runRisk + entropyRisk + cusumRisk + sampleRisk);
+    const danger = Math.round(shiftRisk + biasRisk + runRisk + entropyRisk + cusumRisk + accelerationRisk + sampleRisk);
 
     let regime = 'INSUFFICIENT DATA';
     if (score.ready && divergence !== null && entropy !== null) {
@@ -404,6 +416,7 @@ export const assessBot93Market = (input, options = {}) => {
     if (!recoveryReady) reasons.push(`Recovery filter: ${recoveryWins}/${cfg.recoveryWindow} Under 6 wins; needs ${cfg.recoveryMinWins}`);
     if (divergence !== null && divergence >= cfg.shiftLimit) reasons.push('Recent digit distribution has shifted sharply');
     if (lossCusum >= 6) reasons.push('CUSUM detects sustained Under-contract losses');
+    if (lossAcceleration !== null && lossAcceleration >= 0.20) reasons.push('Loss rate accelerated by at least 20 percentage points versus the preceding 100 ticks');
     if (danger >= cfg.dangerLimit) reasons.push(`Danger score ${danger}/100 exceeds the ${cfg.dangerLimit} limit`);
 
     return {
@@ -426,12 +439,13 @@ export const assessBot93Market = (input, options = {}) => {
         rollingWindows,
         lossRun,
         lossCusum,
+        lossAcceleration,
         danger,
-        dangerParts: { shiftRisk, biasRisk, runRisk, entropyRisk, cusumRisk, sampleRisk },
+        dangerParts: { shiftRisk, biasRisk, runRisk, entropyRisk, cusumRisk, accelerationRisk, sampleRisk },
         regime,
         reasons,
         strategyQualified: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady,
-        gateEligible: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady && divergence !== null && divergence < cfg.shiftLimit && lossCusum < 6 && danger < cfg.dangerLimit,
+        gateEligible: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady && divergence !== null && divergence < cfg.shiftLimit && lossCusum < 6 && (lossAcceleration === null || lossAcceleration < 0.20) && danger < cfg.dangerLimit,
     };
 };
 
