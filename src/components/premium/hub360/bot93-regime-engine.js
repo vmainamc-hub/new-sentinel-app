@@ -102,8 +102,19 @@ export const computeMasikaScore = (input, options = {}) => {
     const redDigit = counts.reduce((best, count, digit) => count < counts[best] ? digit : best, 0);
     const recentCounts = digitCounts(recent);
     const previousCounts = digitCounts(previous);
-    const riseChanges = recentCounts.map((count, digit) => count / recent.length - previousCounts[digit] / previous.length);
-    const riseDigit = riseChanges.reduce((best, change, digit) => change > riseChanges[best] ? digit : best, 0);
+    // Match the Blockly procedure: RiseDelta starts at 0.5; only a positive integer count gain qualifies.
+    // Equal gains are broken by the larger current-window count; a remaining tie keeps the lower digit.
+    let riseDigit = -1;
+    let riseGain = 0.5;
+    let riseNow = 0;
+    for (let digit = 0; digit < 10; digit += 1) {
+        const gain = recentCounts[digit] - previousCounts[digit];
+        if (gain > riseGain || (gain === riseGain && recentCounts[digit] > riseNow)) {
+            riseDigit = digit;
+            riseGain = gain;
+            riseNow = recentCounts[digit];
+        }
+    }
     const digit0Pct = (counts[0] / scoreWindow.length) * 100;
     const digit9Pct = (counts[9] / scoreWindow.length) * 100;
     const recent9 = recentCounts[9];
@@ -114,7 +125,7 @@ export const computeMasikaScore = (input, options = {}) => {
         { id: 'red-digit-low', label: 'Least-frequent digit is 0–5', points: 20, passed: redDigit <= 5, detail: `Digit ${redDigit} · ${counts[redDigit]} / ${scoreWindow.length}` },
         { id: 'digit-zero-below', label: 'Digit 0 below 10%', points: 15, passed: digit0Pct < 10, detail: `${digit0Pct.toFixed(2)}%` },
         { id: 'digit-nine-high-falling', label: 'Digit 9 above 10.3% and falling', points: 15, passed: digit9Pct > 10.3 && recent9 < previous9, detail: `${digit9Pct.toFixed(2)}% · recent ${recent9} vs previous ${previous9}` },
-        { id: 'rising-digit-low', label: 'Most-increasing digit is 0–5', points: 20, passed: riseDigit <= 5, detail: `Digit ${riseDigit} · ${(riseChanges[riseDigit] * 100).toFixed(2)} pp` },
+        { id: 'rising-digit-low', label: 'Most-increasing digit is 0–5', points: 20, passed: riseDigit <= 5, detail: riseDigit < 0 ? 'No digit gained more than 0.5 counts' : `Digit ${riseDigit} · +${riseGain} vs previous 300` },
     ];
     const score = components.reduce((total, component) => total + (component.passed ? component.points : 0), 0);
 
@@ -127,7 +138,7 @@ export const computeMasikaScore = (input, options = {}) => {
         components,
         redDigit,
         riseDigit,
-        riseDeltaPct: riseChanges[riseDigit] * 100,
+        riseGain,
         digit0Pct,
         digit9Pct,
         recentLow,
