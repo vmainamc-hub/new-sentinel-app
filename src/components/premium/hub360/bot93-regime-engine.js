@@ -82,8 +82,8 @@ export const longestLosingRun = (digits, barrier) => {
 
 /**
  * Faithful Bot 93 five-check Under score. It is a weighted heuristic, not a win probability.
- * RedDigit is the least-frequent digit in the scoring window. RiseDigit is the largest
- * share increase between two adjacent, equal 300-tick windows.
+ * RedDigit is the least-frequent digit in the scoring window. RiseDigit is the largest raw
+ * count increase between adjacent 300-tick windows, with the XML's 0.5 minimum and tie-break.
  */
 export const computeMasikaScore = (input, options = {}) => {
     const cfg = { ...BOT93_DEFAULTS, ...options };
