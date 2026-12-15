@@ -77,7 +77,9 @@ const Bot93Gate = () => {
     const [cooldownActive, setCooldownActive] = useState(false);
     const [minScorePct, setMinScorePct] = useState(() => {
         try {
-            const stored = Number(window.localStorage.getItem('apex-bot93-gate-min-score'));
+            const raw = window.localStorage.getItem('apex-bot93-gate-min-score');
+            if (raw === null) return BOT93_DEFAULTS.minScorePct;
+            const stored = Number(raw);
             return Number.isFinite(stored) && stored >= 0 && stored <= 100 ? stored : BOT93_DEFAULTS.minScorePct;
         } catch { return BOT93_DEFAULTS.minScorePct; }
     });
