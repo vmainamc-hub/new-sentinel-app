@@ -149,3 +149,7 @@
 }
 
 .b93-gate__mode input[type='number'] { width: 110px; border: 1px solid var(--b93-border); border-radius: 7px; padding: 8px 10px; color: var(--b93-text); background: #13243a; font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.b93-gate__lower-regime { margin-top: 14px; padding: 14px; border: 1px solid var(--b93-border); border-radius: 11px; background: #0a1726; }
+.b93-gate__mode-pill--good { color: #65e7bb !important; border-color: #24785f; background: #12372f; }
+.b93-gate__lower-regime .b93-gate__checks { margin-top: 12px; }

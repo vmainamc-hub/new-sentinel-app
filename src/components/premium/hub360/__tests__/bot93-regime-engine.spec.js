@@ -3,6 +3,7 @@ import {
     computeBayesianRate,
     computeDigitFluctuation,
     computeKalmanUnderRate,
+    computeLowerDigitRegime,
     computeLossAcceleration,
     computeLossCusum,
     computeMarkovStats,
@@ -146,6 +147,46 @@ describe('Bot 93 five-check score and regime measurements', () => {
         expect(result.find(item => item.window === 250).ready).toBe(true);
         expect(result.find(item => item.window === 500).ready).toBe(false);
         expect(result.find(item => item.window === 500).underRate).toBe(100);
+    });
+
+
+    test('lower-digit dominance requires multi-window support and a rising filtered rate', () => {
+        const digits = [];
+        for (let index = 0; index < 500; index += 1) {
+            digits.push(index % 10 < 7 ? index % 7 : 7 + (index % 3));
+        }
+        for (let index = 0; index < 500; index += 1) {
+            digits.push(index % 50 < 37 ? index % 7 : 7 + (index % 3));
+        }
+        const result = computeLowerDigitRegime(digits, 7);
+        expect(result.ready).toBe(true);
+        expect(result.dominant).toBe(true);
+        expect(result.label).toBe('LOWER-DIGIT DOMINANCE');
+        expect(result.rates.find(item => item.window === 300).rate).toBeGreaterThanOrEqual(0.7);
+        expect(result.rates.find(item => item.window === 500).rate).toBeGreaterThanOrEqual(0.7);
+    });
+
+    test('lower-digit regime does not label an ordinary or weak sample as dominance', () => {
+        const balanced = Array.from({ length: 1000 }, (_, index) => index % 10);
+        const result = computeLowerDigitRegime(balanced, 7);
+        expect(result.ready).toBe(true);
+        expect(result.dominant).toBe(false);
+        expect(result.label).not.toBe('LOWER-DIGIT DOMINANCE');
+    });
+
+    test('positive Under deviation does not add danger bias risk', () => {
+        const strongUnder = Array(1000).fill(2);
+        const lowUnder = Array(1000).fill(9);
+        const strong = assessBot93Market(strongUnder);
+        const weak = assessBot93Market(lowUnder);
+        expect(strong.dangerParts.biasRisk).toBe(0);
+        expect(weak.dangerParts.biasRisk).toBeGreaterThan(0);
+    });
+
+    test('Markov analysis exposes transition sample counts for confidence checks', () => {
+        const result = computeMarkovStats([1, 2, 8, 3, 9, 4], 7);
+        expect(result.underTransitions).toBe(3);
+        expect(result.nonUnderTransitions).toBe(2);
     });
 
     test('candidate selection prefers the highest qualified score', () => {
