@@ -1,6 +1,11 @@
 import {
     assessBot93Market,
+    computeBayesianRate,
+    computeKalmanUnderRate,
+    computeLossCusum,
+    computeMarkovStats,
     computeMasikaScore,
+    computeRollingWindows,
     jensenShannonDivergence,
     normalizedEntropy,
     pairOneTickDigits,
@@ -95,6 +100,39 @@ describe('Bot 93 five-check score and regime measurements', () => {
         expect(result.barrier).toBe(6);
         expect(result.recoveryWins).toBe(3);
         expect(result.recoveryReady).toBe(false);
+    });
+
+    test('Bayesian posterior uses a Jeffreys prior and returns an uncertainty interval', () => {
+        const result = computeBayesianRate(70, 100);
+        expect(result.mean).toBeGreaterThan(68);
+        expect(result.mean).toBeLessThan(71);
+        expect(result.lower).toBeLessThan(result.mean);
+        expect(result.upper).toBeGreaterThan(result.mean);
+    });
+
+    test('Markov analysis measures conditional Under transitions', () => {
+        const result = computeMarkovStats([1, 2, 8, 3, 9, 4], 7);
+        expect(result.underAfterUnder).toBeCloseTo(1 / 3, 8);
+        expect(result.underAfterNonUnder).toBe(1);
+        expect(result.transitions).toBe(5);
+    });
+
+    test('CUSUM rises during a sustained loss sequence', () => {
+        expect(computeLossCusum(Array(100).fill(9), 7)).toBeGreaterThan(6);
+    });
+
+    test('Kalman filter smooths rolling Under-rate observations', () => {
+        const digits = Array.from({ length: 1000 }, (_, index) => index % 10);
+        const result = computeKalmanUnderRate(digits, 7);
+        expect(result.estimate).toBeCloseTo(70, 0);
+        expect(result.observations).toBe(20);
+    });
+
+    test('rolling windows report sample sufficiency rather than treating missing data as zero', () => {
+        const result = computeRollingWindows(Array(300).fill(2), 7);
+        expect(result.find(item => item.window === 250).ready).toBe(true);
+        expect(result.find(item => item.window === 500).ready).toBe(false);
+        expect(result.find(item => item.window === 500).underRate).toBe(100);
     });
 
     test('candidate selection prefers the highest qualified score', () => {
