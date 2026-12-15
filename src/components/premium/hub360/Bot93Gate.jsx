@@ -1,15 +1,53 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { contract_stages } from '@/constants/contract-stage';
+import { run_panel as run_panel_tabs } from '@/constants/run-panel';
+import { observer } from '@/external/bot-skeleton';
 import { derivBus } from '@/external/tick-bus/tick-bus';
+import { useStore } from '@/hooks/useStore';
+import { PremiumDerivApiService, tradingErrorMessage } from '@/services/premium-deriv-api.service';
 import {
     BOT93_DEFAULTS,
     BOT93_MARKETS,
     assessBot93Market,
     selectBot93Candidate,
 } from './bot93-regime-engine';
+import {
+    buildBuyParameters,
+    createRealLedger,
+    isContractSettled,
+    limitReached,
+    readLimit,
+    readMoney,
+    settleReal,
+} from './bot93-real-trade';
+import { useHub360Module } from './use-hub360-module';
 import './Bot93Gate.css';
 
 const HISTORY_KEY = 'apex-sentinel:bot93-regime-gate:history:v1';
 const SHADOW_KEY = 'apex-sentinel:bot93-regime-gate:shadow:v1';
+const REAL_CONFIG_KEY = 'apex-bot93-gate-real-config';
+const REAL_MODULE_ID = 'hub360-bot93-gate';
+const MAX_BUY_FAILURES = 3;
+const emptyReal = { runs: 0, wins: 0, losses: 0, profit: 0, compared: 0, sameResult: 0, differentResult: 0, differentTick: 0, open: 0 };
+
+const loadRealConfig = () => {
+    try {
+        const saved = JSON.parse(window.localStorage.getItem(REAL_CONFIG_KEY) || '{}');
+        return {
+            stake: String(saved.stake ?? '1'),
+            takeProfit: String(saved.takeProfit ?? '10'),
+            stopLoss: String(saved.stopLoss ?? '20'),
+        };
+    } catch {
+        return { stake: '1', takeProfit: '10', stopLoss: '20' };
+    }
+};
+
+const marketName = symbol => {
+    if (symbol.startsWith('1HZ')) return `Volatility ${symbol.replace('1HZ', '').replace('V', '')} (1s) Index`;
+    if (symbol.startsWith('R_')) return `Volatility ${symbol.replace('R_', '')} Index`;
+    return symbol;
+};
 const HISTORY_LIMIT = 5000;
 const PERSIST_DELAY_MS = 2500;
 
@@ -123,6 +161,197 @@ const Bot93Gate = () => {
     cooldownRef.current = cooldownActive;
     recoveryStopRef.current = recoveryStopActive;
     minScoreRef.current = minScorePct;
+
+    // ---- Real trading: every shadow contract is also bought for real on the account the app is logged into ----
+    const store = useStore();
+    const { transactions, journal, summary_card, run_panel, client } = store || {};
+    const [realConfig, setRealConfig] = useState(loadRealConfig);
+    const [realRunning, setRealRunning] = useState(false);
+    const [realStats, setRealStats] = useState(emptyReal);
+    const [realMessage, setRealMessage] = useState('');
+    const realConfigRef = useRef(realConfig);
+    const realRunningRef = useRef(false);
+    const ledgerRef = useRef(createRealLedger());
+    const realTradesRef = useRef(new Map());
+    const boughtKeysRef = useRef(new Set());
+    const buyFailuresRef = useRef(0);
+    const placeRealTradeRef = useRef(null);
+    const shadowSettledRef = useRef(null);
+
+    realConfigRef.current = realConfig;
+    useHub360Module(REAL_MODULE_ID, realRunning);
+
+    useEffect(() => {
+        try { window.localStorage.setItem(REAL_CONFIG_KEY, JSON.stringify(realConfig)); } catch { /* storage unavailable */ }
+    }, [realConfig]);
+
+    const refreshRealStats = useCallback(() => {
+        const open = [...realTradesRef.current.values()].filter(trade => !trade.settled).length;
+        setRealStats({ ...ledgerRef.current.summary(), open });
+    }, []);
+
+    const publishToRunPanel = useCallback(contract => {
+        try {
+            transactions?.onBotContractEvent?.(contract);
+            summary_card?.onBotContractEvent?.(contract);
+        } catch (error) {
+            console.warn('Bot 93 Gate could not update the Run panel:', error);
+        }
+    }, [summary_card, transactions]);
+
+    const stopReal = useCallback((reason = 'Real trading stopped.') => {
+        const hasOpen = [...realTradesRef.current.values()].some(trade => !trade.settled);
+        realRunningRef.current = false;
+        setRealRunning(false);
+        run_panel?.setIsRunning?.(false);
+        if (hasOpen) run_panel?.setContractStage?.(contract_stages.IS_STOPPING);
+        else {
+            run_panel?.setHasOpenContract?.(false);
+            run_panel?.setContractStage?.(contract_stages.NOT_RUNNING);
+        }
+        setRealMessage(reason);
+    }, [run_panel]);
+
+    const startReal = useCallback(() => {
+        if (realRunningRef.current) return;
+        if (!client?.loginid) {
+            setRealMessage('Log in to your Deriv account (demo or real) before starting real trading.');
+            return;
+        }
+        const stake = readMoney(realConfigRef.current.stake);
+        if (stake === null) {
+            setRealMessage('Enter a stake above 0.');
+            return;
+        }
+        if (!client.is_virtual && !window.confirm(`Bot 93 Gate will place REAL-MONEY trades on ${client.loginid}: one ${stake} ${client.currency} Under contract for every shadow run, until you stop it or a limit is hit. Continue?`)) {
+            return;
+        }
+        ledgerRef.current = createRealLedger();
+        realTradesRef.current = new Map();
+        boughtKeysRef.current = new Set();
+        buyFailuresRef.current = 0;
+        setRealStats(emptyReal);
+        setRealMessage('Mirroring: the next shadow run will also be bought for real.');
+        // Shadow entries only come from live monitoring, so it has to be on.
+        setMonitoring(true);
+        if (run_panel) run_panel.run_id = `bot93-gate-${Date.now()}`;
+        run_panel?.setIsRunning?.(true);
+        run_panel?.setHasOpenContract?.(false);
+        run_panel?.setContractStage?.(contract_stages.STARTING);
+        run_panel?.toggleDrawer?.(true);
+        run_panel?.setActiveTabIndex?.(run_panel_tabs.TRANSACTIONS);
+        realRunningRef.current = true;
+        setRealRunning(true);
+    }, [client, run_panel]);
+
+    // Called once per shadow entry, on the same tick the shadow contract opens. One real buy per entry, never retried
+    // (a retry would land on a later tick than the shadow run it is meant to mirror).
+    placeRealTradeRef.current = async entry => {
+        if (!realRunningRef.current || !entry) return;
+        const key = `${entry.symbol}:${entry.entryEpoch}`;
+        if (boughtKeysRef.current.has(key)) return;
+        boughtKeysRef.current.add(key);
+        const stake = readMoney(realConfigRef.current.stake);
+        if (stake === null) {
+            stopReal('Stopped: the stake is not a valid amount.');
+            return;
+        }
+        const currency = client?.currency || 'USD';
+        try {
+            const bought = await PremiumDerivApiService.buyNow(buildBuyParameters(entry, stake, currency), stake);
+            const contractId = Math.trunc(Number(bought.contract_id));
+            const payload = {
+                id: contractId,
+                contract_id: contractId,
+                transaction_ids: { buy: bought.transaction_id },
+                buy_price: bought.buy_price ?? stake,
+                currency,
+                display_name: marketName(entry.symbol),
+                underlying: entry.symbol,
+                underlying_symbol: entry.symbol,
+                contract_type: 'DIGITUNDER',
+                barrier: String(entry.barrier),
+                longcode: bought.longcode,
+                date_start: Math.floor(Date.now() / 1000),
+            };
+            buyFailuresRef.current = 0;
+            realTradesRef.current.set(contractId, { key, payload, settled: false });
+            publishToRunPanel(payload);
+            run_panel?.setHasOpenContract?.(true);
+            run_panel?.setContractStage?.(contract_stages.PURCHASE_RECEIVED);
+            refreshRealStats();
+            setRealMessage(`Bought Under ${entry.barrier} on ${entry.symbol} ${Date.now() - entry.createdAt} ms after its entry tick arrived.`);
+        } catch (error) {
+            const message = tradingErrorMessage(error);
+            buyFailuresRef.current += 1;
+            journal?.onError?.(message);
+            if (buyFailuresRef.current >= MAX_BUY_FAILURES) {
+                stopReal(`Stopped: Deriv refused ${MAX_BUY_FAILURES} purchases in a row. Last: ${message}`);
+            } else {
+                setRealMessage(`Skipped ${entry.symbol}: ${message}`);
+            }
+        }
+    };
+
+    // A shadow contract settled: remember its result so it can be compared with its real twin.
+    shadowSettledRef.current = result => {
+        const key = `${result.symbol}:${result.entryEpoch}`;
+        if (!boughtKeysRef.current.has(key)) return;
+        ledgerRef.current.recordShadow(key, { won: result.won, exitMs: result.exitEpoch });
+        refreshRealStats();
+    };
+
+    // Settlement of the real contracts: feed the Run panel and the real counters.
+    useEffect(() => PremiumDerivApiService.onContractUpdate(contract => {
+        const id = Math.trunc(Number(contract?.contract_id));
+        const trade = realTradesRef.current.get(id);
+        if (!trade) return;
+        const settled = isContractSettled(contract);
+        publishToRunPanel({
+            ...trade.payload,
+            ...contract,
+            id,
+            contract_id: id,
+            display_name: trade.payload.display_name,
+            buy_price: contract.buy_price ?? trade.payload.buy_price,
+            currency: contract.currency || trade.payload.currency,
+        });
+        if (!settled || trade.settled) return;
+
+        trade.settled = true;
+        const result = settleReal(contract);
+        ledgerRef.current.recordReal(trade.key, result);
+        refreshRealStats();
+        journal?.onLogSuccess?.({
+            log_type: result.won ? 'profit' : 'lost',
+            extra: { currency: trade.payload.currency, profit: result.profit },
+        });
+
+        const stillOpen = [...realTradesRef.current.values()].some(item => !item.settled);
+        if (!stillOpen) {
+            run_panel?.setHasOpenContract?.(false);
+            run_panel?.setContractStage?.(realRunningRef.current ? contract_stages.CONTRACT_CLOSED : contract_stages.NOT_RUNNING);
+        }
+        if (!realRunningRef.current) return;
+        const config = realConfigRef.current;
+        const limit = limitReached(ledgerRef.current.summary().profit, readLimit(config.takeProfit), readLimit(config.stopLoss));
+        if (limit === 'take-profit') stopReal('Take profit reached: real trading stopped.');
+        else if (limit === 'stop-loss') stopReal('Stop loss reached: real trading stopped.');
+    }), [journal, publishToRunPanel, refreshRealStats, run_panel, stopReal]);
+
+    // Stop pressed in the Run panel (or another engine started): stop mirroring.
+    useEffect(() => {
+        const handleExternalStop = () => {
+            if (realRunningRef.current) stopReal('Real trading stopped from the Deriv run panel.');
+        };
+        const stopEvent = `hub360.stop.${REAL_MODULE_ID}`;
+        observer.register('bot.click_stop', handleExternalStop);
+        observer.register(stopEvent, handleExternalStop);
+        return () => {
+            if (observer.isRegistered('bot.click_stop')) observer.unregister('bot.click_stop', handleExternalStop);
+            if (observer.isRegistered(stopEvent)) observer.unregister(stopEvent, handleExternalStop);
+        };
+    }, [stopReal]);
 
     const persistHistory = useCallback(() => {
         try {
@@ -314,6 +543,7 @@ const Bot93Gate = () => {
                 });
                 setLastEvent({ type: won ? 'WIN' : 'LOSS', ...result });
                 persistShadow();
+                shadowSettledRef.current?.(result);
                 settled = true;
             }
 
@@ -361,6 +591,8 @@ const Bot93Gate = () => {
                     setShadowStats(previous => ({ ...previous, pending: pendingRef.current }));
                     setLastEvent({ type: 'ENTRY', symbol: candidate.symbol, entryDigit: entry.d, barrier: candidate.barrier, score: candidate.score.scorePct, minScorePct: minScoreRef.current, entryEpoch: entry.t });
                     persistShadow();
+                    // Same moment, same market, same barrier: the real twin of this shadow contract.
+                    void placeRealTradeRef.current?.({ ...pendingRef.current });
                 }
             }
 
@@ -411,6 +643,7 @@ const Bot93Gate = () => {
 
     const toggleMonitoring = () => {
         if (monitoring) {
+            if (realRunningRef.current) stopReal('Monitoring stopped, so real trading stopped with it.');
             persistHistory();
             pendingRef.current = null;
             persistShadow();
@@ -486,6 +719,40 @@ const Bot93Gate = () => {
                 <div><span>SHADOW LOSSES</span><strong className='is-bad'>{shadowStats.losses}</strong><small>Within the retained 250-contract sample</small></div>
                 <div><span>PENDING</span><strong>{shadowStats.pending ? '1' : '0'}</strong><small>{shadowStats.pending ? `${shadowStats.pending.symbol} · awaiting exit tick` : 'No open shadow contract'}</small></div>
                 <div><span>SHADOW LOSS RUN</span><strong className={snapshot.shadowRisk ? 'is-bad' : ''}>{snapshot.shadowLossStreak ?? 0}</strong><small>Blocks at 3 straight or 7/10 losses</small></div>
+            </div>
+
+            <div className={`b93-gate__real${realRunning ? ' is-live' : ''}`}>
+                <div className='b93-gate__section-head'>
+                    <div>
+                        <h3>REAL TRADING · MIRROR EVERY SHADOW RUN</h3>
+                        <span>While ON, each new shadow contract is also bought for real (same market, same Under barrier, 1 tick) and appears in the Run panel.</span>
+                    </div>
+                    <span className={`b93-gate__mode-pill${client?.is_virtual ? ' b93-gate__mode-pill--good' : ''}`}>
+                        {client?.loginid ? `${client.loginid} · ${client.is_virtual ? 'DEMO' : 'REAL'} · ${client.currency}` : 'NOT LOGGED IN'}
+                    </span>
+                </div>
+                <div className='b93-gate__real-controls'>
+                    <label><span>STAKE PER RUN</span>
+                        <input type='number' min='0.35' step='0.05' value={realConfig.stake} disabled={realRunning} onChange={event => setRealConfig({ ...realConfig, stake: event.target.value })} />
+                    </label>
+                    <label><span>TAKE PROFIT (0 = OFF)</span>
+                        <input type='number' min='0' step='1' value={realConfig.takeProfit} disabled={realRunning} onChange={event => setRealConfig({ ...realConfig, takeProfit: event.target.value })} />
+                    </label>
+                    <label><span>STOP LOSS (0 = OFF)</span>
+                        <input type='number' min='0' step='1' value={realConfig.stopLoss} disabled={realRunning} onChange={event => setRealConfig({ ...realConfig, stopLoss: event.target.value })} />
+                    </label>
+                    <button type='button' className={realRunning ? 'b93-btn b93-btn--stop' : 'b93-btn b93-btn--start'} onClick={() => (realRunning ? stopReal('Real trading stopped.') : startReal())}>
+                        {realRunning ? 'STOP REAL TRADING' : 'START REAL TRADING'}
+                    </button>
+                </div>
+                <div className='b93-gate__stats'>
+                    <div><span>REAL RUNS</span><strong>{realStats.runs}</strong><small>{realStats.open ? `${realStats.open} still open` : 'Settled contracts this session'}</small></div>
+                    <div><span>REAL WINS</span><strong className='is-good'>{realStats.wins}</strong><small>Won on your account</small></div>
+                    <div><span>REAL LOSSES</span><strong className='is-bad'>{realStats.losses}</strong><small>Lost on your account</small></div>
+                    <div><span>REAL P/L</span><strong className={realStats.profit > 0 ? 'is-good' : realStats.profit < 0 ? 'is-bad' : ''}>{realStats.profit.toFixed(2)}</strong><small>{client?.currency || 'USD'} · limits apply to this</small></div>
+                    <div><span>SAME RESULT AS SHADOW</span><strong>{realStats.compared ? `${realStats.sameResult}/${realStats.compared}` : '—'}</strong><small>{realStats.differentTick ? `${realStats.differentTick} settled on a different exit tick than the shadow run` : 'Real run vs its shadow twin'}</small></div>
+                </div>
+                {realMessage && <div className='b93-gate__real-note'>{realMessage}</div>}
             </div>
 
             <div className='b93-gate__table-wrap'>
@@ -602,7 +869,7 @@ const Bot93Gate = () => {
             )}
 
             <footer className='b93-gate__footnote'>
-                This tool does not start Bot 93 or place trades. Shadow results are a capped 250-contract rolling sample. “RUN BOT 93” requires the original Masika score, entry replay, risk checks and independent lower-digit dominance layer to pass; you still start Bot 93 yourself in Free Bots. Lower-regime confidence is a historical evidence score, not a probability that the next tick will be low. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and all regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY, cooldown and recovery-stop controls to match Bot 93’s actual internal state. Match the minimum-score control to Bot 93. Keep its reference Under 7 / recovery Under 6, ConfirmCount 2, MinLosingDigits 1, MaxWait 20 and 60-tick replay settings unchanged; this gate does not introspect Blockly's private runtime variables.
+                This tool never starts Bot 93 itself. It places trades only while you have switched REAL TRADING on: then every shadow contract is also bought as a real one-tick Under contract on the account you are logged into (demo or real money), and the result counts in the Run panel. The RUN / DO NOT RUN advice does not filter those trades; every shadow run is mirrored. The real contract’s result is decided by Deriv’s own exit tick, so it can differ from its shadow twin; the SAME RESULT counter shows how often it matched. Shadow results are a capped 250-contract rolling sample. “RUN BOT 93” requires the original Masika score, entry replay, risk checks and independent lower-digit dominance layer to pass; you still start Bot 93 yourself in Free Bots. Lower-regime confidence is a historical evidence score, not a probability that the next tick will be low. Bayesian ranges are approximate, the Kalman filter smooths 50-tick Under-rate blocks, and all regime thresholds are research heuristics—not proof of predictability or manipulation. Monitoring uses Apex Sentinel’s shared Deriv feed in this browser session; closing the app stops live monitoring. Tick history and settled shadow results are retained locally. Set NORMAL / RECOVERY, cooldown and recovery-stop controls to match Bot 93’s actual internal state. Match the minimum-score control to Bot 93. Keep its reference Under 7 / recovery Under 6, ConfirmCount 2, MinLosingDigits 1, MaxWait 20 and 60-tick replay settings unchanged; this gate does not introspect Blockly's private runtime variables.
             </footer>
         </section>
     );
