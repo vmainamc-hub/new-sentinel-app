@@ -36,7 +36,8 @@ const loadShadowState = () => {
     try {
         const saved = JSON.parse(window.localStorage.getItem(SHADOW_KEY) || '{}');
         const results = Array.isArray(saved.results) ? saved.results.slice(-250) : [];
-        const pending = saved.pending && BOT93_MARKETS.includes(saved.pending.symbol) ? saved.pending : null;
+        const storedPending = saved.pending && BOT93_MARKETS.includes(saved.pending.symbol) ? saved.pending : null;
+        const pending = storedPending && Number.isFinite(Number(storedPending.entryEpoch)) && Date.now() - Number(storedPending.entryEpoch) <= BOT93_DEFAULTS.staleAfterMs ? storedPending : null;
         const consumed = saved.consumed && typeof saved.consumed === 'object' ? saved.consumed : {};
         return { results, pending, consumed, lastMarketIndex: Number.isInteger(saved.lastMarketIndex) ? saved.lastMarketIndex : -1 };
     } catch {
@@ -129,6 +130,13 @@ const Bot93Gate = () => {
 
     const refreshSnapshot = useCallback(() => {
         const now = Date.now();
+        if (pendingRef.current && now - Number(pendingRef.current.entryEpoch) > BOT93_DEFAULTS.staleAfterMs) {
+            const expired = pendingRef.current;
+            pendingRef.current = null;
+            setShadowStats(previous => ({ ...previous, pending: null }));
+            setLastEvent({ type: 'CANCELLED · EXIT TICK NOT RECEIVED', symbol: expired.symbol, entryDigit: expired.entryDigit, barrier: expired.barrier, score: expired.score });
+            persistShadow();
+        }
         const rows = BOT93_MARKETS.map(symbol => {
             const history = historiesRef.current[symbol] || [];
             const digits = history.map(row => row.d);
@@ -151,7 +159,7 @@ const Bot93Gate = () => {
 
         const freshSignals = rows.filter(row => row.availableSignal && row.fresh);
         const candidate = selectBot93Candidate(freshSignals, lastMarketIndexRef.current);
-        const patternRows = rows.filter(row => row.replay?.fired && row.score?.ready && row.fresh);
+        const patternRows = rows.filter(row => row.replay?.fired && row.score?.ready && row.fresh && consumedRef.current[row.symbol] !== row.latestEpoch);
         const bestPattern = patternRows.sort((a, b) => (b.score?.scorePct ?? 0) - (a.score?.scorePct ?? 0))[0] || null;
         const pending = pendingRef.current;
         let decision = 'WAIT';
@@ -188,7 +196,7 @@ const Bot93Gate = () => {
         }
 
         setSnapshot({ rows, decision, candidate: candidate || bestPattern, reasons, updatedAt: now, pending });
-    }, []);
+    }, [persistShadow]);
 
     useEffect(() => {
         try { window.localStorage.setItem('apex-bot93-gate-mode', mode); } catch { /* storage unavailable */ }
@@ -285,6 +293,7 @@ const Bot93Gate = () => {
                     const entry = history[history.length - 1];
                     pendingRef.current = {
                         symbol: candidate.symbol,
+                        createdAt: Date.now(),
                         entryDigit: entry.d,
                         entryEpoch: entry.t,
                         barrier: candidate.barrier,
@@ -312,6 +321,10 @@ const Bot93Gate = () => {
         window.addEventListener('pagehide', flushOnExit);
 
         return () => {
+            if (pendingRef.current) {
+                pendingRef.current = null;
+                setShadowStats(previous => ({ ...previous, pending: null }));
+            }
             release();
             offHistory();
             offTick();
