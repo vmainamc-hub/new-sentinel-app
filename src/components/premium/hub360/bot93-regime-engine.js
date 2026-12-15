@@ -1,0 +1,319 @@
+export const BOT93_MARKETS = [
+    'R_10', 'R_25', 'R_50', 'R_75', 'R_100',
+    '1HZ10V', '1HZ15V', '1HZ25V', '1HZ30V', '1HZ50V', '1HZ75V', '1HZ90V', '1HZ100V',
+];
+
+export const BOT93_DEFAULTS = Object.freeze({
+    minScorePct: 70,
+    scoreTicks: 1000,
+    riseWindow: 300,
+    redWindow: 1000,
+    replayTicks: 60,
+    minHistoryTicks: 70,
+    confirmCount: 2,
+    minLosingDigits: 1,
+    maxWait: 20,
+    recoveryBarrier: 6,
+    recoveryWindow: 10,
+    recoveryMinWins: 5,
+    dangerLimit: 65,
+    shiftLimit: 0.12,
+    staleAfterMs: 15000,
+});
+
+const clamp = (value, min = 0, max = 100) => Math.min(max, Math.max(min, Number(value) || 0));
+const countWhere = (values, predicate) => values.reduce((total, value) => total + (predicate(value) ? 1 : 0), 0);
+const validDigits = values => (Array.isArray(values) ? values : []).map(Number).filter(value => Number.isInteger(value) && value >= 0 && value <= 9);
+
+export const digitCounts = values => {
+    const counts = Array(10).fill(0);
+    validDigits(values).forEach(digit => { counts[digit] += 1; });
+    return counts;
+};
+
+export const normalizedEntropy = values => {
+    const digits = validDigits(values);
+    if (!digits.length) return null;
+    const counts = digitCounts(digits);
+    const entropy = counts.reduce((sum, count) => {
+        if (!count) return sum;
+        const p = count / digits.length;
+        return sum - p * Math.log(p);
+    }, 0);
+    return entropy / Math.log(10);
+};
+
+const distribution = values => {
+    const digits = validDigits(values);
+    if (!digits.length) return Array(10).fill(0);
+    return digitCounts(digits).map(count => count / digits.length);
+};
+
+export const jensenShannonDivergence = (left, right) => {
+    const p = distribution(left);
+    const q = distribution(right);
+    if (!validDigits(left).length || !validDigits(right).length) return null;
+    const midpoint = p.map((value, index) => (value + q[index]) / 2);
+    const kl = (a, b) => a.reduce((sum, value, index) => value > 0 ? sum + value * Math.log(value / Math.max(b[index], 1e-12)) : sum, 0);
+    return (kl(p, midpoint) + kl(q, midpoint)) / 2;
+};
+
+export const wilsonInterval = (wins, total, z = 1.96) => {
+    if (!total) return null;
+    const p = wins / total;
+    const z2 = z * z;
+    const denominator = 1 + z2 / total;
+    const center = (p + z2 / (2 * total)) / denominator;
+    const margin = (z * Math.sqrt((p * (1 - p) + z2 / (4 * total)) / total)) / denominator;
+    return { lower: clamp((center - margin) * 100), upper: clamp((center + margin) * 100) };
+};
+
+export const longestLosingRun = (digits, barrier) => {
+    let current = 0;
+    let longest = 0;
+    validDigits(digits).forEach(digit => {
+        if (digit >= barrier) {
+            current += 1;
+            longest = Math.max(longest, current);
+        } else current = 0;
+    });
+    return longest;
+};
+
+/**
+ * Faithful Bot 93 five-check Under score. It is a weighted heuristic, not a win probability.
+ * RedDigit is the least-frequent digit in the scoring window. RiseDigit is the largest
+ * share increase between two adjacent, equal 300-tick windows.
+ */
+export const computeMasikaScore = (input, options = {}) => {
+    const cfg = { ...BOT93_DEFAULTS, ...options };
+    const digits = validDigits(input);
+    const required = Math.max(cfg.scoreTicks, cfg.riseWindow * 2, cfg.redWindow);
+    if (digits.length < required) {
+        return { ready: false, sampleSize: digits.length, required, score: 0, scorePct: 0, components: [] };
+    }
+
+    const scoreWindow = digits.slice(-cfg.scoreTicks);
+    const recent = digits.slice(-cfg.riseWindow);
+    const previous = digits.slice(-(cfg.riseWindow * 2), -cfg.riseWindow);
+    const recentLow = countWhere(recent, digit => digit <= 5);
+    const previousLow = countWhere(previous, digit => digit <= 5);
+    const counts = digitCounts(scoreWindow);
+    const redDigit = counts.reduce((best, count, digit) => count < counts[best] ? digit : best, 0);
+    const recentCounts = digitCounts(recent);
+    const previousCounts = digitCounts(previous);
+    const riseChanges = recentCounts.map((count, digit) => count / recent.length - previousCounts[digit] / previous.length);
+    const riseDigit = riseChanges.reduce((best, change, digit) => change > riseChanges[best] ? digit : best, 0);
+    const digit0Pct = (counts[0] / scoreWindow.length) * 100;
+    const digit9Pct = (counts[9] / scoreWindow.length) * 100;
+    const recent9 = recentCounts[9];
+    const previous9 = previousCounts[9];
+
+    const components = [
+        { id: 'low-share-rising', label: 'Digits 0–5 share rising', points: 30, passed: recentLow > previousLow, detail: `${recentLow}/${recent.length} vs ${previousLow}/${previous.length}` },
+        { id: 'red-digit-low', label: 'Least-frequent digit is 0–5', points: 20, passed: redDigit <= 5, detail: `Digit ${redDigit} · ${counts[redDigit]} / ${scoreWindow.length}` },
+        { id: 'digit-zero-below', label: 'Digit 0 below 10%', points: 15, passed: digit0Pct < 10, detail: `${digit0Pct.toFixed(2)}%` },
+        { id: 'digit-nine-high-falling', label: 'Digit 9 above 10.3% and falling', points: 15, passed: digit9Pct > 10.3 && recent9 < previous9, detail: `${digit9Pct.toFixed(2)}% · recent ${recent9} vs previous ${previous9}` },
+        { id: 'rising-digit-low', label: 'Most-increasing digit is 0–5', points: 20, passed: riseDigit <= 5, detail: `Digit ${riseDigit} · ${(riseChanges[riseDigit] * 100).toFixed(2)} pp` },
+    ];
+    const score = components.reduce((total, component) => total + (component.passed ? component.points : 0), 0);
+
+    return {
+        ready: true,
+        sampleSize: scoreWindow.length,
+        score,
+        scorePct: score,
+        maxScore: 100,
+        components,
+        redDigit,
+        riseDigit,
+        riseDeltaPct: riseChanges[riseDigit] * 100,
+        digit0Pct,
+        digit9Pct,
+        recentLow,
+        previousLow,
+        recent9,
+        previous9,
+        counts,
+        recentCounts,
+        previousCounts,
+    };
+};
+
+/** Replays Bot 93's winning-entry → losing digit(s) → consecutive winning confirmation pattern. */
+export const replayMasikaEntry = (input, barrier = 7, options = {}) => {
+    const cfg = { ...BOT93_DEFAULTS, ...options };
+    const digits = validDigits(input);
+    if (digits.length < 1) return { ready: false, fired: false, state: 'NO DATA', wait: 0, streak: 0, losses: 0 };
+
+    let armed = false;
+    let wait = 0;
+    let streak = 0;
+    let losses = 0;
+    let entryIndex = -1;
+    let firedAt = -1;
+    let timeouts = 0;
+
+    digits.forEach((digit, index) => {
+        const isWin = digit < barrier;
+        if (!armed) {
+            if (isWin) {
+                armed = true;
+                wait = 0;
+                streak = 0;
+                losses = 0;
+                entryIndex = index;
+            }
+            return;
+        }
+
+        wait += 1;
+        if (wait > cfg.maxWait) {
+            armed = false;
+            wait = 0;
+            streak = 0;
+            losses = 0;
+            entryIndex = -1;
+            timeouts += 1;
+            return;
+        }
+
+        if (!isWin) {
+            losses += 1;
+            streak = 0;
+            return;
+        }
+
+        if (losses >= cfg.minLosingDigits) {
+            streak += 1;
+            if (streak >= cfg.confirmCount) {
+                firedAt = index;
+                armed = false;
+                wait = 0;
+                streak = 0;
+                losses = 0;
+                entryIndex = -1;
+            }
+        }
+    });
+
+    const fired = firedAt === digits.length - 1;
+    return {
+        ready: true,
+        fired,
+        firedAt,
+        entryIndex,
+        state: fired ? 'CONFIRMED' : armed ? (losses < cfg.minLosingDigits ? 'WAITING FOR LOSS' : 'WAITING FOR CONFIRMATION') : 'SEARCHING',
+        wait,
+        streak,
+        losses,
+        timeouts,
+        latestDigit: digits[digits.length - 1],
+    };
+};
+
+/** Non-overlapping one-tick contracts: entry digit, next digit settles, then a new entry may begin. */
+export const pairOneTickDigits = (input, barrier = 7) => {
+    const digits = validDigits(input);
+    const trades = [];
+    let pending = null;
+    digits.forEach((digit, index) => {
+        if (pending === null) {
+            pending = { entryDigit: digit, entryIndex: index };
+            return;
+        }
+        trades.push({
+            entryDigit: pending.entryDigit,
+            exitDigit: digit,
+            entryIndex: pending.entryIndex,
+            exitIndex: index,
+            won: digit < barrier,
+        });
+        pending = null;
+    });
+    return { trades, pending };
+};
+
+export const assessBot93Market = (input, options = {}) => {
+    const cfg = { ...BOT93_DEFAULTS, ...options };
+    const digits = validDigits(input);
+    const mode = options.mode === 'recovery' ? 'recovery' : 'normal';
+    const barrier = mode === 'recovery' ? cfg.recoveryBarrier : 7;
+    const score = computeMasikaScore(digits, cfg);
+    const replay = digits.length >= cfg.minHistoryTicks
+        ? replayMasikaEntry(digits.slice(-cfg.replayTicks), barrier, cfg)
+        : { ready: false, fired: false, state: 'COLLECTING HISTORY', wait: 0, streak: 0, losses: 0 };
+    const recent = digits.slice(-cfg.riseWindow);
+    const previous = digits.slice(-(cfg.riseWindow * 2), -cfg.riseWindow);
+    const divergence = recent.length === cfg.riseWindow && previous.length === cfg.riseWindow
+        ? jensenShannonDivergence(recent, previous)
+        : null;
+    const entropy = normalizedEntropy(digits.slice(-cfg.scoreTicks));
+    const underWins = countWhere(recent, digit => digit < barrier);
+    const underRate = recent.length ? underWins / recent.length : null;
+    const baseline = barrier / 10;
+    const interval = wilsonInterval(underWins, recent.length);
+    const lossRun = longestLosingRun(recent, barrier);
+    const recoveryWins = countWhere(digits.slice(-cfg.recoveryWindow), digit => digit < cfg.recoveryBarrier);
+    const recoveryReady = mode !== 'recovery' || (digits.length >= cfg.recoveryWindow && recoveryWins >= cfg.recoveryMinWins);
+
+    const shiftRisk = divergence === null ? 0 : clamp((divergence / cfg.shiftLimit) * 35, 0, 35);
+    const biasRisk = underRate === null ? 0 : clamp((Math.abs(underRate - baseline) / 0.18) * 20, 0, 20);
+    const runRisk = clamp((lossRun / 10) * 20, 0, 20);
+    const entropyRisk = entropy === null ? 0 : clamp(((0.98 - entropy) / 0.25) * 15, 0, 15);
+    const sampleRisk = clamp(((cfg.scoreTicks - Math.min(digits.length, cfg.scoreTicks)) / cfg.scoreTicks) * 10, 0, 10);
+    const danger = Math.round(shiftRisk + biasRisk + runRisk + entropyRisk + sampleRisk);
+
+    let regime = 'INSUFFICIENT DATA';
+    if (score.ready && divergence !== null && entropy !== null) {
+        if (divergence >= cfg.shiftLimit) regime = 'DISTRIBUTION SHIFT';
+        else if (entropy < 0.86) regime = 'CONCENTRATED';
+        else if (underRate > baseline + 0.05) regime = 'UNDER-LEANING';
+        else if (underRate < baseline - 0.05) regime = 'UNDER-WEAK';
+        else regime = 'BALANCED';
+    }
+
+    const reasons = [];
+    if (digits.length < cfg.scoreTicks) reasons.push(`Need ${cfg.scoreTicks - digits.length} more ticks for the Bot 93 score`);
+    if (!replay.fired) reasons.push('Bot 93 entry pattern is not confirmed on the latest tick');
+    if (score.ready && score.scorePct < cfg.minScorePct) reasons.push(`Masika score ${score.scorePct}% is below ${cfg.minScorePct}%`);
+    if (!recoveryReady) reasons.push(`Recovery filter: ${recoveryWins}/${cfg.recoveryWindow} Under 6 wins; needs ${cfg.recoveryMinWins}`);
+    if (divergence !== null && divergence >= cfg.shiftLimit) reasons.push('Recent digit distribution has shifted sharply');
+    if (danger >= cfg.dangerLimit) reasons.push(`Danger score ${danger}/100 exceeds the ${cfg.dangerLimit} limit`);
+
+    return {
+        symbol: options.symbol || '',
+        mode,
+        barrier,
+        sampleSize: digits.length,
+        score,
+        replay,
+        recoveryWins,
+        recoveryReady,
+        divergence,
+        entropy,
+        underRate,
+        baseline,
+        interval,
+        lossRun,
+        danger,
+        dangerParts: { shiftRisk, biasRisk, runRisk, entropyRisk, sampleRisk },
+        regime,
+        reasons,
+        strategyQualified: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady,
+        gateEligible: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady && divergence !== null && divergence < cfg.shiftLimit && danger < cfg.dangerLimit,
+    };
+};
+
+/** Highest-scoring current signal wins; equal scores rotate after the previously selected market. */
+export const selectBot93Candidate = (assessments, lastMarketIndex = -1) => {
+    const candidates = assessments.filter(item => item?.strategyQualified);
+    if (!candidates.length) return null;
+    const indexOf = symbol => BOT93_MARKETS.indexOf(symbol);
+    return candidates.sort((a, b) => {
+        if (b.score.scorePct !== a.score.scorePct) return b.score.scorePct - a.score.scorePct;
+        const da = (indexOf(a.symbol) - lastMarketIndex + BOT93_MARKETS.length) % BOT93_MARKETS.length;
+        const db = (indexOf(b.symbol) - lastMarketIndex + BOT93_MARKETS.length) % BOT93_MARKETS.length;
+        return da - db;
+    })[0];
+};
