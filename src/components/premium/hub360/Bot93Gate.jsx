@@ -431,7 +431,7 @@ const Bot93Gate = () => {
                     <span>{!monitoring ? 'Start monitoring to obtain a current recommendation' : snapshot.candidate ? `${snapshot.candidate.symbol} · ${snapshot.candidate.mode === 'recovery' ? 'UNDER 6' : 'UNDER 7'} · SCORE ${snapshot.candidate.score?.scorePct ?? 0}%` : 'No currently qualified Bot 93 market'}</span>
                 </div>
                 <div className='b93-gate__decision-reasons'>
-                    {snapshot.reasons.slice(0, 3).map((reason, index) => <div key={index}>{reason}</div>)}
+                    {(monitoring ? snapshot.reasons : ['Monitoring is stopped; the displayed market data is historical.']).slice(0, 3).map((reason, index) => <div key={index}>{reason}</div>)}
                 </div>
                 {snapshot.decision === 'RUN' && monitoring && (
                     <button type='button' className='b93-btn b93-btn--open' onClick={openFreeBots}>OPEN FREE BOTS</button>
