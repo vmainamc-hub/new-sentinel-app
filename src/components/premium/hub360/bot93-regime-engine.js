@@ -291,6 +291,30 @@ export const computeMarkovStats = (input, barrier = 7) => {
     };
 };
 
+export const computeDigitFluctuation = input => {
+    const digits = validDigits(input);
+    if (digits.length < 2) return null;
+    let totalMove = 0;
+    let changes = 0;
+    const mean = digits.reduce((sum, digit) => sum + digit, 0) / digits.length;
+    const variance = digits.reduce((sum, digit) => sum + ((digit - mean) ** 2), 0) / digits.length;
+    for (let index = 1; index < digits.length; index += 1) {
+        const move = Math.abs(digits[index] - digits[index - 1]);
+        totalMove += move;
+        if (move > 0) changes += 1;
+    }
+    const transitions = digits.length - 1;
+    const meanAbsMove = totalMove / transitions;
+    const changeRate = changes / transitions;
+    return {
+        score: clamp(((meanAbsMove / 9) * 0.6 + changeRate * 0.4) * 100),
+        meanAbsMove,
+        changeRate,
+        standardDeviation: Math.sqrt(variance),
+        transitions,
+    };
+};
+
 export const computeLossAcceleration = (input, barrier = 7, window = 100) => {
     const digits = validDigits(input);
     if (digits.length < window * 2) return null;
@@ -376,6 +400,7 @@ export const assessBot93Market = (input, options = {}) => {
         ? jensenShannonDivergence(recent, previous)
         : null;
     const entropy = normalizedEntropy(digits.slice(-cfg.scoreTicks));
+    const fluctuation = computeDigitFluctuation(recent);
     const underWins = countWhere(recent, digit => digit < barrier);
     const underRate = recent.length ? underWins / recent.length : null;
     const baseline = barrier / 10;
@@ -403,6 +428,8 @@ export const assessBot93Market = (input, options = {}) => {
     let regime = 'INSUFFICIENT DATA';
     if (score.ready && divergence !== null && entropy !== null) {
         if (divergence >= cfg.shiftLimit) regime = 'DISTRIBUTION SHIFT';
+        else if (fluctuation?.score >= 80) regime = 'HIGH FLUCTUATION';
+        else if (fluctuation?.score <= 30) regime = 'LOW FLUCTUATION';
         else if (entropy < 0.86) regime = 'CONCENTRATED';
         else if (underRate > baseline + 0.05) regime = 'UNDER-LEANING';
         else if (underRate < baseline - 0.05) regime = 'UNDER-WEAK';
@@ -430,6 +457,7 @@ export const assessBot93Market = (input, options = {}) => {
         recoveryReady,
         divergence,
         entropy,
+        fluctuation,
         underRate,
         baseline,
         interval,
