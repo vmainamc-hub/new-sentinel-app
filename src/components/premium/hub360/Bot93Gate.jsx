@@ -151,8 +151,8 @@ const Bot93Gate = () => {
                 symbol,
                 mode: modeRef.current,
             });
-            const ageMs = getMarketAgeMs(symbol, latest);
             const latest = history[history.length - 1] || null;
+            const ageMs = getMarketAgeMs(symbol, latest);
             return {
                 ...assessment,
                 symbol,
