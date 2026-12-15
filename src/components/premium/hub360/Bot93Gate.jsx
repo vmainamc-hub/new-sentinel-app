@@ -9,6 +9,7 @@ import {
 import './Bot93Gate.css';
 
 const HISTORY_KEY = 'apex-sentinel:bot93-regime-gate:history:v1';
+const SHADOW_KEY = 'apex-sentinel:bot93-regime-gate:shadow:v1';
 const HISTORY_LIMIT = 5000;
 const PERSIST_DELAY_MS = 2500;
 
@@ -30,6 +31,20 @@ const loadHistory = () => {
         return Object.fromEntries(BOT93_MARKETS.map(symbol => [symbol, []]));
     }
 };
+
+const loadShadowState = () => {
+    try {
+        const saved = JSON.parse(window.localStorage.getItem(SHADOW_KEY) || '{}');
+        const results = Array.isArray(saved.results) ? saved.results.slice(-250) : [];
+        const pending = saved.pending && BOT93_MARKETS.includes(saved.pending.symbol) ? saved.pending : null;
+        const consumed = saved.consumed && typeof saved.consumed === 'object' ? saved.consumed : {};
+        return { results, pending, consumed, lastMarketIndex: Number.isInteger(saved.lastMarketIndex) ? saved.lastMarketIndex : -1 };
+    } catch {
+        return { results: [], pending: null, consumed: {}, lastMarketIndex: -1 };
+    }
+};
+
+const initialShadow = loadShadowState();
 
 const mergeRows = (current, incoming) => {
     const byTime = new Map();
@@ -57,17 +72,28 @@ const Bot93Gate = () => {
     const [feedStatus, setFeedStatus] = useState('idle');
     const [snapshot, setSnapshot] = useState({ rows: [], decision: 'WAIT', candidate: null, reasons: [], updatedAt: null });
     const [selectedSymbol, setSelectedSymbol] = useState('1HZ10V');
-    const [shadowStats, setShadowStats] = useState(emptyStats);
+    const [shadowStats, setShadowStats] = useState(() => {
+        const wins = initialShadow.results.filter(item => item.won).length;
+        const losses = initialShadow.results.length - wins;
+        return {
+            ...emptyStats,
+            trades: initialShadow.results.length,
+            wins,
+            losses,
+            winRate: initialShadow.results.length ? (wins / initialShadow.results.length) * 100 : null,
+            pending: initialShadow.pending,
+            lastResult: initialShadow.results[initialShadow.results.length - 1] || null,
+        };
+    });
     const [lastEvent, setLastEvent] = useState(null);
     const historiesRef = useRef(loadHistory());
     const modeRef = useRef(mode);
     const cooldownRef = useRef(cooldownActive);
-    const pendingRef = useRef(null);
-    const resultsRef = useRef([]);
-    const consumedRef = useRef({});
-    const lastMarketIndexRef = useRef(-1);
+    const pendingRef = useRef(initialShadow.pending);
+    const resultsRef = useRef(initialShadow.results);
+    const consumedRef = useRef(initialShadow.consumed);
+    const lastMarketIndexRef = useRef(initialShadow.lastMarketIndex);
     const persistTimerRef = useRef(null);
-    const mountedRef = useRef(true);
 
     modeRef.current = mode;
     cooldownRef.current = cooldownActive;
@@ -77,6 +103,19 @@ const Bot93Gate = () => {
             window.localStorage.setItem(HISTORY_KEY, JSON.stringify(historiesRef.current));
         } catch (error) {
             console.warn('Bot 93 Gate could not persist its local tick history:', error);
+        }
+    }, []);
+
+    const persistShadow = useCallback(() => {
+        try {
+            window.localStorage.setItem(SHADOW_KEY, JSON.stringify({
+                results: resultsRef.current,
+                pending: pendingRef.current,
+                consumed: consumedRef.current,
+                lastMarketIndex: lastMarketIndexRef.current,
+            }));
+        } catch (error) {
+            console.warn('Bot 93 Gate could not persist its shadow ledger:', error);
         }
     }, []);
 
@@ -156,7 +195,6 @@ const Bot93Gate = () => {
     }, [mode]);
 
     useEffect(() => {
-        mountedRef.current = true;
         if (!monitoring) {
             setFeedStatus('idle');
             refreshSnapshot();
@@ -214,12 +252,12 @@ const Bot93Gate = () => {
                     lastResult: result,
                 });
                 setLastEvent({ type: won ? 'WIN' : 'LOSS', ...result });
+                persistShadow();
                 settled = true;
             }
 
             // One global shadow contract at a time. The exit tick is never reused as another entry.
             if (!settled && !pendingRef.current && !cooldownRef.current) {
-                const now = Date.now();
                 const assessments = BOT93_MARKETS.map(market => {
                     const history = historiesRef.current[market] || [];
                     const assessment = assessBot93Market(history.map(row => row.d), {
@@ -257,6 +295,7 @@ const Bot93Gate = () => {
                     lastMarketIndexRef.current = BOT93_MARKETS.indexOf(candidate.symbol);
                     setShadowStats(previous => ({ ...previous, pending: pendingRef.current }));
                     setLastEvent({ type: 'ENTRY', symbol: candidate.symbol, entryDigit: entry.d, barrier: candidate.barrier, score: candidate.score.scorePct, entryEpoch: entry.t });
+                    persistShadow();
                 }
             }
 
@@ -273,7 +312,6 @@ const Bot93Gate = () => {
         window.addEventListener('pagehide', flushOnExit);
 
         return () => {
-            mountedRef.current = false;
             release();
             offHistory();
             offTick();
@@ -285,8 +323,9 @@ const Bot93Gate = () => {
                 persistTimerRef.current = null;
             }
             persistHistory();
+            persistShadow();
         };
-    }, [monitoring, persistHistory, refreshSnapshot, schedulePersist]);
+    }, [monitoring, persistHistory, persistShadow, refreshSnapshot, schedulePersist]);
 
     const selected = useMemo(
         () => snapshot.rows.find(row => row.symbol === selectedSymbol) || snapshot.candidate || null,
