@@ -285,6 +285,8 @@ export const computeMarkovStats = (input, barrier = 7) => {
     }
     return {
         transitions: Math.max(0, digits.length - 1),
+        underTransitions: underFromUnder,
+        nonUnderTransitions: underFromLoss,
         underAfterUnder: underFromUnder ? underToUnder / underFromUnder : null,
         underAfterNonUnder: underFromLoss ? underToUnderFromLoss / underFromLoss : null,
         repeatRate: digits.length > 1 ? repeats / (digits.length - 1) : null,
@@ -385,6 +387,50 @@ export const computeRollingWindows = (input, barrier = 7) => {
     });
 };
 
+/**
+ * Independent lower-digit regime layer. It measures persistence of Under outcomes
+ * against the contract's theoretical baseline; it is not a forecast of the next tick.
+ */
+export const computeLowerDigitRegime = (input, barrier = 7, options = {}) => {
+    const digits = validDigits(input);
+    const baseline = barrier / 10;
+    const windows = [100, 300, 500, 1000].map(window => {
+        const sample = digits.slice(-window);
+        return { window, sampleSize: sample.length, ready: sample.length === window, rate: sample.length ? countWhere(sample, digit => digit < barrier) / sample.length : null };
+    });
+    const byWindow = Object.fromEntries(windows.map(item => [item.window, item]));
+    const kalman = options.kalman ?? computeKalmanUnderRate(digits, barrier);
+    const bayesian = options.bayesian ?? (() => {
+        const sample = digits.slice(-500);
+        return sample.length ? computeBayesianRate(countWhere(sample, digit => digit < barrier), sample.length) : null;
+    })();
+    const markov = options.markov ?? computeMarkovStats(digits.slice(-500), barrier);
+    const divergence = options.divergence ?? (digits.length >= 600 ? jensenShannonDivergence(digits.slice(-300), digits.slice(-600, -300)) : null);
+    if (!byWindow[1000].ready) return { ready: false, label: 'COLLECTING HISTORY', score: null, baseline: baseline * 100, rates: windows, checks: [], reasons: ['At least 1,000 valid ticks are required for the independent lower-digit regime assessment.'], dominant: false };
+    const checks = [
+        { id: 'recent-300', label: 'Latest 300 above baseline by 2pp', passed: byWindow[300].rate >= baseline + 0.02, points: 20, detail: (byWindow[300].rate * 100).toFixed(1) + '% vs ' + (baseline * 100).toFixed(0) + '% baseline' },
+        { id: 'sustain-500', label: 'Latest 500 at or above baseline', passed: byWindow[500].rate >= baseline, points: 15, detail: (byWindow[500].rate * 100).toFixed(1) + '%' },
+        { id: 'long-1000', label: 'Latest 1,000 at or above baseline', passed: byWindow[1000].rate >= baseline, points: 10, detail: (byWindow[1000].rate * 100).toFixed(1) + '%' },
+        { id: 'short-100', label: 'Latest 100 above baseline by 4pp', passed: byWindow[100].ready && byWindow[100].rate >= baseline + 0.04, points: 10, detail: byWindow[100].ready ? (byWindow[100].rate * 100).toFixed(1) + '%' : 'Not enough ticks' },
+        { id: 'kalman', label: 'Filtered Under rate elevated and rising', passed: Boolean(kalman && kalman.estimate >= baseline * 100 + 1 && kalman.trend > 0), points: 20, detail: kalman ? kalman.estimate.toFixed(1) + '% · trend ' + (kalman.trend >= 0 ? '+' : '') + kalman.trend.toFixed(1) + 'pp' : 'Not enough rate blocks' },
+        { id: 'bayesian', label: 'Bayesian estimate supports baseline', passed: Boolean(bayesian && bayesian.mean >= baseline * 100 + 1 && bayesian.lower >= baseline * 100 - 2.5), points: 15, detail: bayesian ? bayesian.mean.toFixed(1) + '% · lower ' + bayesian.lower.toFixed(1) + '%' : 'Not enough observations' },
+        { id: 'markov', label: 'Under-after-Under transition support', passed: Boolean(markov && markov.underTransitions >= 50 && markov.underAfterUnder >= baseline + 0.01), points: 10, detail: markov?.underAfterUnder === null || markov?.underAfterUnder === undefined ? 'Not enough Under transitions' : (markov.underAfterUnder * 100).toFixed(1) + '% across ' + markov.underTransitions + ' Under transitions' },
+        { id: 'stable', label: 'Recent digit distribution reasonably stable', passed: divergence !== null && divergence < 0.08, points: 10, detail: divergence === null ? 'Not enough paired windows' : 'J-S ' + divergence.toFixed(4) },
+    ];
+    const score = Math.round(checks.reduce((total, check) => total + (check.passed ? check.points : 0), 0) / 110 * 100);
+    const recentRate = byWindow[300].rate;
+    const sustainedRate = byWindow[500].rate;
+    const filteredRate = kalman?.estimate === undefined ? null : kalman.estimate / 100;
+    const weak = recentRate < baseline - 0.03 || sustainedRate < baseline - 0.02 || (filteredRate !== null && filteredRate < baseline - 0.02);
+    const dominant = score >= 65 && recentRate >= baseline && sustainedRate >= baseline && filteredRate !== null && filteredRate >= baseline && divergence !== null && divergence < 0.12;
+    const label = dominant ? 'LOWER-DIGIT DOMINANCE' : weak ? 'LOWER-DIGIT WEAKNESS' : score >= 40 ? 'LOWER-DIGIT TRANSITION' : 'MIXED / UNCONFIRMED';
+    const reasons = [];
+    if (!dominant) reasons.push(weak ? 'Recent or sustained Under share is below its theoretical baseline.' : 'Lower-digit evidence is not yet consistent across the required windows.');
+    else reasons.push('Recent and sustained Under shares, filtered trend and stability checks support lower-digit dominance.');
+    if (divergence !== null && divergence >= 0.08) reasons.push('Distribution movement is elevated; treat the apparent bias cautiously.');
+    if (bayesian && bayesian.lower < baseline * 100 - 2.5) reasons.push('Bayesian uncertainty still overlaps materially below the theoretical baseline.');
+    return { ready: true, label, score, baseline: baseline * 100, rates: windows, kalman, bayesian, markov, divergence, checks, reasons, dominant, weak };
+};
 export const assessBot93Market = (input, options = {}) => {
     const cfg = { ...BOT93_DEFAULTS, ...options };
     const digits = validDigits(input);
@@ -415,9 +461,12 @@ export const assessBot93Market = (input, options = {}) => {
     const recoveryWins = countWhere(digits.slice(-cfg.recoveryWindow), digit => digit < cfg.recoveryBarrier);
     const recoveryReady = mode !== 'recovery' || (digits.length >= cfg.recoveryWindow && recoveryWins >= cfg.recoveryMinWins);
 
+    const lowerRegime = computeLowerDigitRegime(digits, barrier, { kalman, bayesian, markov, divergence });
     const shiftRisk = divergence === null ? 0 : clamp((divergence / cfg.shiftLimit) * 25, 0, 25);
-    const markovDeviation = markov.underAfterUnder === null ? 0 : Math.abs(markov.underAfterUnder - baseline);
-    const biasRisk = underRate === null ? 0 : clamp((Math.abs(underRate - baseline) / 0.18) * 8 + (markovDeviation / 0.25) * 4, 0, 12);
+    // Positive Under deviation is favourable evidence, not danger. Only downside deviation adds bias risk.
+    const underDeficit = underRate === null ? 0 : Math.max(0, baseline - underRate);
+    const markovDeficit = markov.underAfterUnder === null || markov.underTransitions < 50 ? 0 : Math.max(0, baseline - markov.underAfterUnder);
+    const biasRisk = clamp((underDeficit / 0.18) * 8 + (markovDeficit / 0.25) * 4, 0, 12);
     const runRisk = clamp((lossRun / 10) * 12, 0, 12);
     const entropyRisk = entropy === null ? 0 : clamp(((0.98 - entropy) / 0.25) * 8, 0, 8);
     const cusumRisk = clamp((lossCusum / 6) * 18, 0, 18);
@@ -446,6 +495,7 @@ export const assessBot93Market = (input, options = {}) => {
     if (lossAcceleration !== null && lossAcceleration >= 0.20) reasons.push('Loss rate accelerated by at least 20 percentage points versus the preceding 100 ticks');
     if (fluctuation?.score >= 80) reasons.push('Digit fluctuation is in the extreme range');
     if (danger >= cfg.dangerLimit) reasons.push(`Danger score ${danger}/100 exceeds the ${cfg.dangerLimit} limit`);
+    if (!lowerRegime.dominant) reasons.push(...lowerRegime.reasons);
 
     return {
         symbol: options.symbol || '',
@@ -465,6 +515,7 @@ export const assessBot93Market = (input, options = {}) => {
         bayesian,
         markov,
         kalman,
+        lowerRegime,
         rollingWindows,
         lossRun,
         lossCusum,
@@ -474,7 +525,7 @@ export const assessBot93Market = (input, options = {}) => {
         regime,
         reasons,
         strategyQualified: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady,
-        gateEligible: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady && divergence !== null && divergence < cfg.shiftLimit && lossCusum < 6 && (lossAcceleration === null || lossAcceleration < 0.20) && fluctuation !== null && fluctuation.score < 80 && danger < cfg.dangerLimit,
+        gateEligible: score.ready && replay.fired && score.scorePct >= cfg.minScorePct && recoveryReady && lowerRegime.dominant && divergence !== null && divergence < cfg.shiftLimit && lossCusum < 6 && (lossAcceleration === null || lossAcceleration < 0.20) && fluctuation !== null && fluctuation.score < 80 && danger < cfg.dangerLimit,
     };
 };
 
