@@ -147,3 +147,5 @@
 @media (max-width: 480px) {
     .b93-gate__window-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.b93-gate__mode input[type='number'] { width: 110px; border: 1px solid var(--b93-border); border-radius: 7px; padding: 8px 10px; color: var(--b93-text); background: #13243a; font-size: 11px; font-variant-numeric: tabular-nums; }
