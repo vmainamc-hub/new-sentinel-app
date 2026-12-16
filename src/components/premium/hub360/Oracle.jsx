@@ -8,7 +8,8 @@ import { contract_stages } from '@/constants/contract-stage';
 import { run_panel as run_panel_tabs } from '@/constants/run-panel';
 import { observer } from '@/external/bot-skeleton';
 import { readExecutionSpeed, SLOW_DELAY_MS } from '../execution-speed';
-import { isEngineKind, oracleFeed, oracleScanner } from './oracle/oracle-engine';
+import { isEngineKind, oracleFeed, oracleScanner, setBot93Source } from './oracle/oracle-engine';
+import { bot93Monitor } from './bot93-monitor';
 import { createEntryRunner } from '../overlord-engine/entry-runner';
 import { fallbackDecimals } from '../overlord-engine/legacy';
 import {
@@ -278,6 +279,11 @@ const Oracle = () => {
     }
   }, [isRunning, run_panel]);
   useHub360Module('hub360-oracle', isRunning);
+  // Bot 93 Gate's app-wide monitor supports the Over/Under scan (market verdict, observers, entry pattern). Read-only: it never buys.
+  useEffect(() => {
+    setBot93Source(() => bot93Monitor.getSnapshot());
+    return () => setBot93Source(null);
+  }, []);
   useEffect(() => () => { oracleScanner.stop(); }, []);
 
   const logMessage = (msg) => {
@@ -1971,6 +1977,18 @@ const syncSignalToBot = (signal) => {
                 <span className="or-entry-chip-note">
                   {strongestSignal.entry.strength === 'weak' ? 'weak: a timing choice, not an edge' : strongestSignal.entry.strength}
                   {' · Run waits for it once, then trades on'}
+                </span>
+              </div>
+            )}
+            {strongestSignal.bot93 && (
+              <div className={`or-entry-chip is-${strongestSignal.bot93.entry === 'CONFIRMED' ? 'confirmed' : 'weak'}`}>
+                <span className="or-entry-chip-label">🛰 BOT 93 GATE</span>
+                <b className="or-entry-chip-digit">{strongestSignal.bot93.verdict.slice(0, 4)}</b>
+                <span className="or-entry-chip-note">
+                  {strongestSignal.bot93.entryDetail || `score ${strongestSignal.bot93.scorePct}%`}
+                  {strongestSignal.bot93.observer ? ` · its observer won ${strongestSignal.bot93.observer.rate.toFixed(0)}% of ${strongestSignal.bot93.observer.trades}` : ''}
+                  {strongestSignal.bot93.bestBarrier ? ` · best paying barrier lately: ${strongestSignal.bot93.bestBarrier.barrier}` : ''}
+                  {strongestSignal.bot93.redDigit !== null ? ` · red digit ${strongestSignal.bot93.redDigit}` : ''}
                 </span>
               </div>
             )}

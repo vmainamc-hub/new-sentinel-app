@@ -13,6 +13,7 @@
 //   APEX INTEL   Regime          shift test + CUSUM + uniformity: STABLE / CHANGING / UNUSUAL / UNSTABLE (ai-intel/analysis)
 //   VANGUARD     Regime score    the 12-condition score of the Under 7 / Over 2 bot, for those two contracts (vanguard/bot-rules)
 //   ORACLE       Speed           how FAST the winning and the losing digits are rising or falling across 30/60/120/240 ticks (./speed)
+//   BOT 93 GATE  Support        the market verdict, what the contract's own observer has really paid, and Bot 93's entry pattern (./bot93-support)
 //   OVERLORD     Bars            green bar (most frequent digit) and red bar (least frequent) position, red never 1 / 8 (overlord-engine)
 //
 // SPEED, NOT LEVEL. Oracle used to favour the market whose losing digits were LOWEST. A low share says where a market has been, not
@@ -47,6 +48,7 @@ import { readContract } from '../../sentinel/pulse';
 import { readSpecialDigits } from '../../sentinel/special-digits';
 import { evaluateRules } from '../../vanguard/bot-rules';
 import { readSpeed, type SpeedRead, type Trend } from './speed';
+import { type Bot93Note, type Bot93Row, readBot93Support } from './bot93-support';
 
 /** Contracts Oracle trades: Over 1-4 and Under 5-8. */
 export const OU_CONTRACTS: readonly Contract[] = [
@@ -70,13 +72,14 @@ export type LayerKey =
     | 'apex'
     | 'viability'
     | 'vanguard'
+    | 'bot93'
     | 'risk'
     | 'speed'
     | 'bars';
 
 export type Layer = {
     key: LayerKey;
-    engine: 'Sentinel AI' | 'Sixfold' | 'Apex Intel' | 'Vanguard' | 'Oracle' | 'Overlord';
+    engine: 'Sentinel AI' | 'Sixfold' | 'Apex Intel' | 'Vanguard' | 'Oracle' | 'Overlord' | 'Bot 93 Gate';
     label: string;
     ok: boolean;
     /** When true and not ok, the contract is never signalled. */
@@ -123,6 +126,8 @@ export type OverUnderRead = {
     /** How fast the winning and losing digits are rising or falling (./speed). */
     speed: SpeedRead;
     layers: Layer[];
+    /** What Bot 93 Gate says about this market and contract; null when Bot 93 has nothing usable (off, collecting, stale). */
+    bot93: Bot93Note | null;
     /** Weighted 0-100 across the layers that apply. */
     score: number;
     vetoed: boolean;
@@ -188,7 +193,12 @@ export function readLossRisk(digits: readonly number[], contract: Contract, spee
     return { level, loss30: a.share, loss100: b.share, loss300: c.share, expected, z30, z100, z300, building, trend, detail };
 }
 
-export function readOverUnder(symbol: string, digits: readonly number[], contract: Contract): OverUnderRead | null {
+export function readOverUnder(
+    symbol: string,
+    digits: readonly number[],
+    contract: Contract,
+    bot93Row: Bot93Row | null = null
+): OverUnderRead | null {
     if (digits.length < OU_MIN_TICKS) return null;
     if (contract.side !== 'OVER' && contract.side !== 'UNDER') return null;
     const layers: Layer[] = [];
@@ -390,6 +400,23 @@ export function readOverUnder(symbol: string, digits: readonly number[], contrac
         });
     }
 
+    // ---- Bot 93 Gate: market verdict, what this contract has really paid on paired ticks, and its entry pattern.
+    // A support layer: never required for STRONG. Hard only for Under 6 / 7 / 8 on a market Bot 93 calls HOSTILE.
+    const bot93 = readBot93Support(bot93Row, contract);
+    if (bot93) {
+        layers.push({
+            key: 'bot93',
+            engine: 'Bot 93 Gate',
+            label: 'Bot 93 Gate supports this market',
+            ok: bot93.ok,
+            hard: bot93.hard,
+            required: false,
+            score: bot93.score,
+            weight: 0.1,
+            detail: bot93.detail,
+        });
+    }
+
     // Losing digits high but falling, winning digits low but rising: the level layers describe where the market is coming FROM.
     if (speed.measurable && speed.verdict === 'TURNING_UP') {
         for (const l of layers) {
@@ -413,6 +440,7 @@ export function readOverUnder(symbol: string, digits: readonly number[], contrac
         risk,
         speed,
         layers,
+        bot93: bot93 ? bot93.note : null,
         score,
         vetoed: !!hard,
         vetoReason: hard ? `${hard.engine}: ${hard.label.toLowerCase()} failed (${hard.detail})` : '',
@@ -424,14 +452,15 @@ export function readOverUnder(symbol: string, digits: readonly number[], contrac
 export function scanOverUnder(
     series: Readonly<Record<string, readonly number[]>>,
     symbols: readonly string[],
-    contracts: readonly Contract[] = OU_CONTRACTS
+    contracts: readonly Contract[] = OU_CONTRACTS,
+    bot93: Readonly<Record<string, Bot93Row>> = {}
 ): OverUnderRead[] {
     const out: OverUnderRead[] = [];
     for (const symbol of symbols) {
         const digits = series[symbol];
         if (!digits) continue;
         for (const c of contracts) {
-            const read = readOverUnder(symbol, digits, c);
+            const read = readOverUnder(symbol, digits, c, bot93[symbol] ?? null);
             if (read) out.push(read);
         }
     }

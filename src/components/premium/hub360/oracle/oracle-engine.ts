@@ -16,7 +16,8 @@
 // The scan is LIVE: ticks that arrive during the assessment count, and the verdict is read from the final state.
 import { type FeedSnapshot, SixfoldFeed } from '../../sixfold/feed';
 import { type EvenOddCheck, type EvenOddRead, type Parity, readBothParities, EO_MIN_TICKS } from './even-odd';
-import { OU_MIN_TICKS, type OverUnderRead, type RiskLevel, scanOverUnder, type Layer } from './over-under';
+import { OU_MIN_TICKS, type OverUnderRead, type RiskLevel, scanOverUnder, type Layer, OU_CONTRACTS } from './over-under';
+import { type Bot93Note, type Bot93Row, type Bot93Snapshot, bot93Rows } from './bot93-support';
 
 export type OracleKind = 'EVEN/ODD' | 'OVER/UNDER';
 export const ORACLE_KINDS: readonly OracleKind[] = ['EVEN/ODD', 'OVER/UNDER'];
@@ -60,6 +61,8 @@ export type OracleSignal = {
     rules: { passed: number; total: number } | null;
     /** Over/Under: how hot the losing digits are running. null for Even/Odd. */
     risk: RiskLevel | null;
+    /** Over/Under: what Bot 93 Gate says about this market and contract (verdict, observer, entry pattern). null when it has nothing usable. */
+    bot93?: Bot93Note | null;
 };
 
 /** One market's risk call, shown while and after an Over/Under assessment. */
@@ -223,6 +226,7 @@ const overUnderSignal = (
     summary,
     rules: null,
     risk: r.risk.level,
+    bot93: r.bot93,
 });
 
 /**
@@ -285,9 +289,29 @@ export const marketCalls = (reads: readonly OverUnderRead[]): MarketCall[] => {
         .sort((a, b) => ORDER[a.level] - ORDER[b.level] || a.name.localeCompare(b.name));
 };
 
-export function scanOverUnderMarkets(series: Series, symbols: readonly string[] = ORACLE_SYMBOLS): OracleScan {
+/**
+ * Where Oracle gets Bot 93 Gate's live read. The page registers the app-wide Bot 93 monitor here; with nothing registered (or Bot 93
+ * off) Oracle scans exactly as before.
+ */
+let bot93Source: (() => Bot93Snapshot) | null = null;
+export const setBot93Source = (source: (() => Bot93Snapshot) | null): void => {
+    bot93Source = source;
+};
+const currentBot93Rows = (): Record<string, Bot93Row> => {
+    try {
+        return bot93Rows(bot93Source ? bot93Source() : null);
+    } catch {
+        return {};
+    }
+};
+
+export function scanOverUnderMarkets(
+    series: Series,
+    symbols: readonly string[] = ORACLE_SYMBOLS,
+    bot93: Readonly<Record<string, Bot93Row>> = currentBot93Rows()
+): OracleScan {
     const ready = symbols.filter(s => (series[s]?.length ?? 0) >= OU_MIN_TICKS).length;
-    const reads = scanOverUnder(series, symbols);
+    const reads = scanOverUnder(series, symbols, OU_CONTRACTS, bot93);
     const live = reads.filter(r => r.tier !== null);
     const strong = live
         .filter(r => r.tier === 'STRONG')
