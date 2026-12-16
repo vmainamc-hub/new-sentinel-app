@@ -16,7 +16,7 @@
 // The scan is LIVE: ticks that arrive during the assessment count, and the verdict is read from the final state.
 import { type FeedSnapshot, SixfoldFeed } from '../../sixfold/feed';
 import { type EvenOddCheck, type EvenOddRead, type Parity, readBothParities, EO_MIN_TICKS } from './even-odd';
-import { OU_MIN_TICKS, type OverUnderRead, type RiskLevel, scanOverUnder, type Layer, OU_CONTRACTS } from './over-under';
+import { OU_MIN_TICKS, type OverUnderRead, type RiskLevel, scanOverUnder, type Layer, ORACLE_CONTRACTS } from './over-under';
 import type { EdgeRead } from './edge-digits';
 import type { BarrierRead, PsychologyRead } from './digit-psychology';
 import { type Bot93Note, type Bot93Row, type Bot93Snapshot, bot93Rows } from './bot93-support';
@@ -323,7 +323,7 @@ export function scanOverUnderMarkets(
     bot93: Readonly<Record<string, Bot93Row>> = currentBot93Rows()
 ): OracleScan {
     const ready = symbols.filter(s => (series[s]?.length ?? 0) >= OU_MIN_TICKS).length;
-    const reads = scanOverUnder(series, symbols, OU_CONTRACTS, bot93);
+    const reads = scanOverUnder(series, symbols, ORACLE_CONTRACTS, bot93);
     const live = reads.filter(r => r.tier !== null);
     const strong = live
         .filter(r => r.tier === 'STRONG')
@@ -392,6 +392,8 @@ export type ScanHooks = {
 export type ScannerOptions = {
     /** How long the assessment runs before the verdict. Defaults: ASSESS_MS for the kind. */
     assessMs?: number;
+    /** Over/Under: how long to keep watching while no market passes the rules. Default 3 minutes. */
+    maxWatchMs?: number;
     /** Longest wait for the markets to have enough ticks before answering anyway. Default: assessMs + 12 s. */
     capMs?: number;
     /** Do not give a verdict before this share of the markets has enough ticks (until capMs). */
@@ -437,6 +439,7 @@ export class OracleScanner {
         const mine = this.session;
         const assessMs = this.opts.assessMs ?? ASSESS_MS[kind];
         const capMs = Math.max(assessMs, this.opts.capMs ?? assessMs + 12_000);
+        const maxWatchMs = this.opts.maxWatchMs ?? 180_000;
         const throttle = this.opts.throttleMs ?? 700;
         const heartbeat = this.opts.heartbeatMs ?? 1000;
         const minShare = this.opts.minReadyShare ?? 0.7;
@@ -467,6 +470,8 @@ export class OracleScanner {
             if (elapsed < assessMs) return;
             if (!warmed && elapsed < capMs) return;
             const verdict = kind === 'OVER/UNDER' ? pickOverUnder(scan.reads, tracker) : scan.best ?? scan.fallback;
+            // nothing passes the rules yet: keep watching the live ticks instead of answering with nothing
+            if (kind === 'OVER/UNDER' && !verdict && scan.ready > 0 && elapsed < maxWatchMs) return;
             finish(scan, scan.ready > 0 ? verdict : null);
         };
 

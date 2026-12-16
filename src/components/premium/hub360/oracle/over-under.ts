@@ -55,12 +55,19 @@ import { evaluateRules } from '../../vanguard/bot-rules';
 import { readSpeed, type SpeedRead, type Trend } from './speed';
 import { type EdgeRead, readEdgeDigits } from './edge-digits';
 import { type BarrierRead, type PsychologyRead, readBarrier, readPsychology } from './digit-psychology';
+import { readOperatorRules } from './operator-rules';
 import { type Bot93Note, type Bot93Row, readBot93Support } from './bot93-support';
 
-/** Contracts Oracle trades: Over 1-4 and Under 5-8. */
+/** Every contract this reader is offered to other tools (Overlord): Over 1-4 and Under 5-8. */
 export const OU_CONTRACTS: readonly Contract[] = [
     ...[1, 2, 3, 4].map(param => ({ side: 'OVER' as const, param })),
     ...[5, 6, 7, 8].map(param => ({ side: 'UNDER' as const, param })),
+];
+
+/** The only contracts the Oracle tool trades. */
+export const ORACLE_CONTRACTS: readonly Contract[] = [
+    ...[2, 3].map(param => ({ side: 'OVER' as const, param })),
+    ...[6, 7].map(param => ({ side: 'UNDER' as const, param })),
 ];
 
 /** Pulse's own minimum; with fewer ticks no layer can be read. */
@@ -84,6 +91,8 @@ export type LayerKey =
     | 'edge'
     | 'barrier'
     | 'psychology'
+    | 'operator'
+    | 'preferred'
     | 'speed'
     | 'bars';
 
@@ -167,7 +176,13 @@ const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
  *   - losing digits high but FALLING: not held against the market (ELEVATED only while the last 30 ticks are still far above fair).
  * HIGH is a hard veto, ELEVATED keeps the contract from STRONG.
  */
-export function readLossRisk(digits: readonly number[], contract: Contract, speed: SpeedRead = readSpeed(digits, contract)): LossRisk {
+export function readLossRisk(
+    digits: readonly number[],
+    contract: Contract,
+    speed: SpeedRead = readSpeed(digits, contract),
+    /** Oracle only: a losing digit under 10% is never called low risk. */
+    flagStarved = false
+): LossRisk {
     const expected = 1 - winProbability(contract);
     const lossShare = (n: number) => {
         const w = digits.slice(-n);
@@ -190,18 +205,32 @@ export function readLossRisk(digits: readonly number[], contract: Contract, spee
     const levelHigh = z100 >= 1.6 || z300 >= 2 || (z30 >= 2 && z100 >= 0.8);
     const levelElevated = z100 >= 0.8 || z30 >= 1.5 || z300 >= 1.2 || (building && z100 >= 0.5);
 
+    // A losing digit under its fair 10% is one the operator expects to rise: never call that a low risk.
+    const board = digits.slice(-1000);
+    const starved = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter(
+        d =>
+            flagStarved &&
+            (contract.side === 'OVER' ? d <= contract.param : d >= contract.param) &&
+            board.filter(x => x === d).length < board.length / 10
+    );
+
     let level: RiskLevel = 'LOW';
     if (climbing && z30 >= 0.5) level = 'HIGH';
     else if (!falling && levelHigh) level = 'HIGH';
     else if (climbing || (!falling && levelElevated) || (falling && z30 >= 2)) level = 'ELEVATED';
+
+    const starvedNote = starved.length ? `losing digit ${starved.join(', ')} under 10%` : '';
+    const onlyStarved = level === 'LOW' && starved.length > 0;
+    if (onlyStarved) level = 'ELEVATED';
 
     const worst = [
         { n: 30, x: a, z: z30 },
         { n: 100, x: b, z: z100 },
         { n: 300, x: c, z: z300 },
     ].sort((p, q) => q.z - p.z)[0];
-    const detail =
-        level === 'LOW'
+    const detail = onlyStarved
+        ? starvedNote
+        : level === 'LOW'
             ? `losing digits ${pct(b.share)} in the last 100 (fair ${pct(expected)})${falling && levelHigh ? ', high but falling, not held against it' : ''}`
             : `losing digits ${pct(worst.x.share)} in the last ${worst.n} against ${pct(expected)} fair${
                   climbing ? ', and climbing across the windows' : building ? ', and climbing' : ''
@@ -213,7 +242,9 @@ export function readOverUnder(
     symbol: string,
     digits: readonly number[],
     contract: Contract,
-    bot93Row: Bot93Row | null = null
+    bot93Row: Bot93Row | null = null,
+    /** True for the Oracle tool: apply the operator's hard digit rules. Overlord reads without them. */
+    oracleRules = false
 ): OverUnderRead | null {
     if (digits.length < OU_MIN_TICKS) return null;
     if (contract.side !== 'OVER' && contract.side !== 'UNDER') return null;
@@ -246,6 +277,33 @@ export function readOverUnder(
         weight: 0.3,
         detail: edge.detail,
     });
+
+    if (oracleRules) {
+        // ---- Operator: the rules nothing may break (./operator-rules), and the preferred edge digit. Never relaxed by TURNING_UP.
+        const operator = readOperatorRules(digits, contract.side);
+        layers.push({
+            key: 'operator',
+            engine: 'Oracle',
+            label: 'Your digit rules (0, 1, 8 for Over; 9, 8, 1 for Under)',
+            ok: operator.pass,
+            hard: !operator.pass,
+            required: true,
+            score: operator.pass ? 100 : 0,
+            weight: 0.2,
+            detail: operator.detail,
+        });
+        layers.push({
+            key: 'preferred',
+            engine: 'Oracle',
+            label: `Preferred: digit ${operator.preferred.digit} under 9% and increasing`,
+            ok: operator.preferred.ok,
+            hard: false,
+            required: false,
+            score: operator.preferred.ok ? 100 : 30,
+            weight: 0.08,
+            detail: operator.preferred.detail,
+        });
+    }
 
     // ---- Operator: the barrier digit. Never relaxed by TURNING_UP.
     const barrier = readBarrier(digits, contract);
@@ -290,7 +348,7 @@ export function readOverUnder(
     });
 
     // ---- Oracle: losing digits, judged by direction first and level second
-    const risk = readLossRisk(digits, contract, speed);
+    const risk = readLossRisk(digits, contract, speed, oracleRules);
     layers.push({
         key: 'risk',
         engine: 'Oracle',
@@ -513,7 +571,7 @@ export function readOverUnder(
 export function scanOverUnder(
     series: Readonly<Record<string, readonly number[]>>,
     symbols: readonly string[],
-    contracts: readonly Contract[] = OU_CONTRACTS,
+    contracts: readonly Contract[] = ORACLE_CONTRACTS,
     bot93: Readonly<Record<string, Bot93Row>> = {}
 ): OverUnderRead[] {
     const out: OverUnderRead[] = [];
@@ -521,7 +579,7 @@ export function scanOverUnder(
         const digits = series[symbol];
         if (!digits) continue;
         for (const c of contracts) {
-            const read = readOverUnder(symbol, digits, c, bot93[symbol] ?? null);
+            const read = readOverUnder(symbol, digits, c, bot93[symbol] ?? null, true);
             if (read) out.push(read);
         }
     }
