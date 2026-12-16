@@ -2,6 +2,14 @@
 
 Spec: master prompt (14 parts). Branch `feat/ai-intelligence` (merge to main only after build + tests pass; main auto-deploys to Netlify). Module dir: `src/components/premium/ai-intel/`.
 
+## Oracle Over/Under: barrier digit rule and digit psychology
+Ask: on top of the 0/1 and 8/9 edge-digit rule, the contract's own barrier digit must never be under 10% and, above 10%, never increasing; and Oracle must not call a contract when the winning digits are dull while the losing digits (barrier included) are increasing or starved, because Deriv digits do not follow the crowd: high-share digits get ignored, low-share digits tend to rise.
+- [x] New `hub360/oracle/digit-psychology.ts`. `readBarrier`: barrier share at least 10% and not increasing (hard veto, never relaxed by TURNING_UP). `readPsychology`: winning side = digits that win the contract, losing side = digits that lose it with the barrier included. LOSING_LOADED (winning side has no increasing digit AND a losing digit is increasing or under 10%) is a hard veto; CONTESTED and FLAT keep the contract from STRONG; WINNING_CATCH_UP (losing side clean, a winning digit increasing, best when it is low and rapid) passes.
+- [x] Two new required layers in `over-under.ts` (`barrier`, `psychology`), `barrierRead` and `psychology` on the read and on the signal, a digit grid under the signal card in `Oracle.jsx` / `Oracle.css`. Same measure as the edge rule: board 1,000 ticks, increasing = newest 200 ticks more than 0.5 points above the board share, rapid = 1.5 points.
+- [x] `oracle.spec.ts` "never offers a vetoed contract": now scans eight markets, because the new vetoes remove most random boards.
+- Checked: 12 new tests in `digit-psychology.spec.ts`; the seven Oracle specs pass under jest + swc (96 tests); tsc on the touched files clean; `Oracle.jsx` parses. NOT done: the repo's own jest/lint/build run, a live Deriv scan.
+- Honest limit: Deriv digits are random; a low share does not make a digit likelier next tick. The rules filter, they cannot create an edge. Expect fewer signals, since the barrier rule alone removes about half of boards.
+
 ## Apex Intel: rising win % preference (latest)
 Ask: prefer, or require, markets whose win percentage is INCREASING, for Over 2, Under 7 and the recovery contracts Over 3 and Under 6.
 - [x] New `ai-intel/trend.ts`. For a contract on a market it reads the share of ticks that win the contract in four consecutive blocks of 100 ticks (the last 400, no tick counted twice). "Rising" = the least-squares slope is positive and at least 1 standard error of fair-digit noise, AND the newest block is not below the average of the earlier three (so a climb that already turned back down does not count).
