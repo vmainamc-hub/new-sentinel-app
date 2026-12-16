@@ -14,6 +14,9 @@
 //   VANGUARD     Regime score    the 12-condition score of the Under 7 / Over 2 bot, for those two contracts (vanguard/bot-rules)
 //   OPERATOR     Edge digits     0 and 1 against 8 and 9: the losing pair calm (above 10.3%, not increasing), the winning pair
 //                                active (smaller share, increasing). A losing edge digit that is increasing is a hard veto (./edge-digits)
+//   OPERATOR     Barrier         the contract's own barrier digit is never under 10% and, above 10%, never increasing (./digit-psychology)
+//   OPERATOR     Psychology      digits ignore the crowd: low-share digits are the ones that rise. Never signalled when the winning digits are
+//                                dull while the losing digits (barrier included) are increasing or starved; STRONG needs a low winning digit catching up
 //   ORACLE       Speed           how FAST the winning and the losing digits are rising or falling across 30/60/120/240 ticks (./speed)
 //   BOT 93 GATE  Support        the market verdict, what the contract's own observer has really paid, and Bot 93's entry pattern (./bot93-support)
 //   OVERLORD     Bars            green bar (most frequent digit) and red bar (least frequent) position, red never 1 / 8 (overlord-engine)
@@ -51,6 +54,7 @@ import { readSpecialDigits } from '../../sentinel/special-digits';
 import { evaluateRules } from '../../vanguard/bot-rules';
 import { readSpeed, type SpeedRead, type Trend } from './speed';
 import { type EdgeRead, readEdgeDigits } from './edge-digits';
+import { type BarrierRead, type PsychologyRead, readBarrier, readPsychology } from './digit-psychology';
 import { type Bot93Note, type Bot93Row, readBot93Support } from './bot93-support';
 
 /** Contracts Oracle trades: Over 1-4 and Under 5-8. */
@@ -78,6 +82,8 @@ export type LayerKey =
     | 'bot93'
     | 'risk'
     | 'edge'
+    | 'barrier'
+    | 'psychology'
     | 'speed'
     | 'bars';
 
@@ -131,6 +137,10 @@ export type OverUnderRead = {
     speed: SpeedRead;
     /** The operator's rule for digits 0, 1, 8 and 9 (./edge-digits). */
     edge: EdgeRead;
+    /** The contract's barrier digit: at least 10% and not increasing (./digit-psychology). */
+    barrierRead: BarrierRead;
+    /** Which side has the low, rising digits (./digit-psychology). */
+    psychology: PsychologyRead;
     layers: Layer[];
     /** What Bot 93 Gate says about this market and contract; null when Bot 93 has nothing usable (off, collecting, stale). */
     bot93: Bot93Note | null;
@@ -235,6 +245,34 @@ export function readOverUnder(
         score: edge.score,
         weight: 0.3,
         detail: edge.detail,
+    });
+
+    // ---- Operator: the barrier digit. Never relaxed by TURNING_UP.
+    const barrier = readBarrier(digits, contract);
+    layers.push({
+        key: 'barrier',
+        engine: 'Oracle',
+        label: `Barrier digit ${contract.param} is at least 10% and not increasing`,
+        ok: barrier.pass,
+        hard: !barrier.pass,
+        required: true,
+        score: barrier.score,
+        weight: 0.12,
+        detail: barrier.detail,
+    });
+
+    // ---- Operator: digit psychology. Low digits rise and high digits get ignored, so the side with low rising digits is the live side.
+    const psychology = readPsychology(digits, contract);
+    layers.push({
+        key: 'psychology',
+        engine: 'Oracle',
+        label: 'Low winning digits are catching up, losing digits are not waking up',
+        ok: psychology.pass,
+        hard: psychology.veto,
+        required: true,
+        score: psychology.score,
+        weight: 0.15,
+        detail: psychology.detail,
     });
 
     // ---- Overlord: where the green bar and the red bar sit, and the digit the red bar must never be
@@ -460,6 +498,8 @@ export function readOverUnder(
         risk,
         speed,
         edge,
+        barrierRead: barrier,
+        psychology,
         layers,
         bot93: bot93 ? bot93.note : null,
         score,
