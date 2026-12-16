@@ -314,7 +314,9 @@ describe('Oracle losing-digit risk', () => {
     });
 
     it('never offers a vetoed contract as the verdict', () => {
-        const reads = scanOverUnder({ A: hot(600), B: random(1000) }, ['A', 'B']);
+        // The barrier and digit-psychology rules veto most random boards, so a handful of markets keeps one contract clear.
+        const markets = { A: hot(600), B: random(1000), C: random(1000), D: random(1000), E: random(1000), F: random(1000), G: random(1000), H: random(1000) };
+        const reads = scanOverUnder(markets, Object.keys(markets));
         const tracker = new StabilityTracker();
         tracker.observe(reads);
         const pick = pickOverUnder(reads, tracker);
