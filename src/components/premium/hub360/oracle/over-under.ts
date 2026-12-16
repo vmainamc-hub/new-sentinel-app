@@ -280,11 +280,11 @@ export function readOverUnder(
 
     if (oracleRules) {
         // ---- Operator: the rules nothing may break (./operator-rules), and the preferred edge digit. Never relaxed by TURNING_UP.
-        const operator = readOperatorRules(digits, contract.side);
+        const operator = readOperatorRules(digits, contract);
         layers.push({
             key: 'operator',
             engine: 'Oracle',
-            label: 'Your digit rules (0, 1, 8 for Over; 9, 8, 1 for Under)',
+            label: 'Your digit rules, and no losing digit in red',
             ok: operator.pass,
             hard: !operator.pass,
             required: true,

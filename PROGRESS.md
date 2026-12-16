@@ -897,3 +897,6 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - Oracle only: `ORACLE_CONTRACTS`; Overlord keeps the full list and is read without these rules. Other Oracle tabs hidden; recovery limited to the four contracts. A losing digit under 10% is no longer "Low" risk.
 - Scan keeps watching up to 3 minutes when nothing passes.
 - Checked: Oracle tests, tsc on Oracle files, build; full jest has the same 11 failures as main. Not checked: live Deriv, browser. Not done: re-checking the rules before each repeat or recovery trade.
+
+## Oracle: no losing digit may show red
+- `readOperatorRules` now takes the contract: every losing digit (barrier included) must be at least 10% and not increasing, hard veto. On simulated random digits, 111 of 1000 market snapshots had any qualifying contract.
