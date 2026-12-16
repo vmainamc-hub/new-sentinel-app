@@ -13,7 +13,7 @@ import { bot93Monitor } from './bot93-monitor';
 import { createEntryRunner } from '../overlord-engine/entry-runner';
 import { fallbackDecimals } from '../overlord-engine/legacy';
 import {
-  RECOVERY_TYPES, barrierRange, clampBarrier, defaultRecoveryBarrier, digitOfQuote, freshVh, needsBarrier,
+  clampBarrier, digitOfQuote, freshVh,
   nextTrade, normalizeVh, tradeWins, vhAfterReal, vhAfterVirtual,
 } from './oracle/trade-plan';
 
@@ -47,11 +47,11 @@ const applyMartingale = (r, profit, log) => {
 import { FaPlay, FaStop } from "react-icons/fa";
 
 const TRADE_TYPE_TABS = [
-  { id: 'EVEN/ODD', label: 'Even / Odd' },
   { id: 'OVER/UNDER', label: 'Over / Under' },
-  { id: 'RISE/FALL', label: 'Rise / Fall' },
-  { id: 'DIFFERS', label: 'Differs' },
 ];
+
+// The only contracts Oracle trades, for the signal and for recovery.
+const RECOVERY_CONTRACTS = ['OVER 2', 'OVER 3', 'UNDER 6', 'UNDER 7'];
 
 
 const volatilityList = [
@@ -109,7 +109,7 @@ const Oracle = () => {
   const store = useStore();
   const { transactions, journal, summary_card, run_panel, client } = store || {};
 
-  const [tradeType, setTradeType] = useState('EVEN/ODD');
+  const [tradeType, setTradeType] = useState('OVER/UNDER');
   const [analysisStarted, setAnalysisStarted] = useState(false);
   const [currentScanSymbol, setCurrentScanSymbol] = useState('');
   const [topScanResult, setTopScanResult] = useState(null);
@@ -2031,7 +2031,7 @@ const syncSignalToBot = (signal) => {
                 <span className="or-entry-chip-note">
                   {strongestSignal.bot93.entryDetail || `score ${strongestSignal.bot93.scorePct}%`}
                   {strongestSignal.bot93.observer ? ` · its observer won ${strongestSignal.bot93.observer.rate.toFixed(0)}% of ${strongestSignal.bot93.observer.trades}` : ''}
-                  {strongestSignal.bot93.bestBarrier ? ` · best paying barrier lately: ${strongestSignal.bot93.bestBarrier.barrier}` : ''}
+                  {[2, 3, 6, 7].includes(strongestSignal.bot93.bestBarrier?.barrier) ? ` · best paying barrier lately: ${strongestSignal.bot93.bestBarrier.barrier}` : ''}
                   {strongestSignal.bot93.redDigit !== null ? ` · red digit ${strongestSignal.bot93.redDigit}` : ''}
                 </span>
               </div>
@@ -2058,7 +2058,7 @@ const syncSignalToBot = (signal) => {
             {analysisStarted ? (
               <>
                 <div className="or-progress-head">
-                  <span>{waitingForData ? 'Waiting for market data…' : isEvenOdd ? 'Reading the digit boards' : 'Assessing risk on every market'}</span>
+                  <span>{waitingForData ? (scannedMarketsCount ? 'No market passes your rules yet, still watching…' : 'Waiting for market data…') : isEvenOdd ? 'Reading the digit boards' : 'Assessing risk on every market'}</span>
                   <strong>{waitingForData ? '' : `${secondsLeft}s`}</strong>
                 </div>
                 <span className="or-bar or-bar--thick"><span style={{ width: `${scanProgress}%` }} /></span>
@@ -2099,7 +2099,7 @@ const syncSignalToBot = (signal) => {
               <span className="or-sub or-idle">
                 {isEvenOdd
                   ? 'Scan reads every market for about 15 seconds and gives the best Even/Odd board with its match percentage.'
-                  : 'Scan watches every market for about 45 seconds, checks digits 0, 1, 8 and 9, flags the markets whose losing digits are running hot, then gives one contract.'}
+                  : 'Scan watches every market for at least 45 seconds and gives Over 2, Over 3, Under 6 or Under 7 only when your digit rules hold. It keeps watching for up to 3 minutes.'}
               </span>
             )}
           </div>
@@ -2218,32 +2218,19 @@ const syncSignalToBot = (signal) => {
                   <label>
                     Recovery contract
                     <select
-                      value={recoveryType}
+                      value={`${recoveryType} ${recoveryBarrier}`}
                       disabled={!useRecovery}
                       onChange={(e) => {
-                        setRecoveryType(e.target.value);
-                        setRecoveryBarrier(String(defaultRecoveryBarrier(e.target.value)));
+                        const [type, barrier] = e.target.value.split(' ');
+                        setRecoveryType(type);
+                        setRecoveryBarrier(barrier);
                       }}
                     >
-                      {RECOVERY_TYPES.map(type => (
-                        <option key={type} value={type}>{type.charAt(0) + type.slice(1).toLowerCase()}</option>
+                      {RECOVERY_CONTRACTS.map(c => (
+                        <option key={c} value={c}>{c.charAt(0) + c.slice(1).toLowerCase()}</option>
                       ))}
                     </select>
                   </label>
-                  {needsBarrier(recoveryType) && (
-                    <label>
-                      Digit
-                      <input
-                        type="number"
-                        min={barrierRange(recoveryType)[0]}
-                        max={barrierRange(recoveryType)[1]}
-                        value={recoveryBarrier}
-                        disabled={!useRecovery}
-                        onChange={(e) => setRecoveryBarrier(e.target.value)}
-                        onBlur={() => setRecoveryBarrier(String(clampBarrier(recoveryType, recoveryBarrier)))}
-                      />
-                    </label>
-                  )}
                 </div>
               </div>
             </div>

@@ -891,3 +891,9 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - Checked: oracle tests pass, tsc clean in oracle/, `npm run build` passes. Not checked: live Deriv run, card in a browser.
 - On simulated random digits STRONG went from 16 of 150 scans to 0 of 150 (all 8 conditions hold on about 0.3% of market-sides), so expect "Best available" almost always.
 
+
+## Oracle: only Over 2 / Over 3 / Under 6 / Under 7, operator hard rules
+- `oracle/operator-rules.ts` (Over; Under mirrored d -> 9-d): digit 0 >= 10.3% and not increasing, digit 1 never the red bar, digit 8 increasing. All hard (no "best available" breaks them). Digit 9 under 9% and increasing is preferred only.
+- Oracle only: `ORACLE_CONTRACTS`; Overlord keeps the full list and is read without these rules. Other Oracle tabs hidden; recovery limited to the four contracts. A losing digit under 10% is no longer "Low" risk.
+- Scan keeps watching up to 3 minutes when nothing passes.
+- Checked: Oracle tests, tsc on Oracle files, build; full jest has the same 11 failures as main. Not checked: live Deriv, browser. Not done: re-checking the rules before each repeat or recovery trade.

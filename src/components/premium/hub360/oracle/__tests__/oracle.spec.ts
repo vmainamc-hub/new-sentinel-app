@@ -1,7 +1,7 @@
 import { mulberry32 } from '../../../sixfold/stats';
 import { EO, PARITY_DIGITS, digitRows, readEvenOdd } from '../even-odd';
 import { OracleScanner, StabilityTracker, type FeedLike, evenOddMatch, marketCalls, pickOverUnder, runOracleScan } from '../oracle-engine';
-import { OU_CONTRACTS, readLossRisk, readOverUnder, scanOverUnder } from '../over-under';
+import { ORACLE_CONTRACTS, OU_CONTRACTS, readLossRisk, readOverUnder, scanOverUnder } from '../over-under';
 
 const rand = mulberry32(11);
 const random = (n: number) => Array.from({ length: n }, () => Math.floor(rand() * 10));
@@ -28,6 +28,13 @@ const evenBoard = (): number[] => {
     const evens = n.filter(d => d % 2 === 0);
     const odds = n.filter(d => d % 2 === 1);
     return [...shuffle(older, 5), ...odds, ...evens];
+};
+/** Random boards until one has a contract that breaks no rule: most random boards are vetoed. */
+const passingBoard = (): number[] => {
+    for (;;) {
+        const b = random(1000);
+        if (scanOverUnder({ A: b }, ['A']).some(r => r.tier !== null)) return b;
+    }
 };
 const flipParity = (xs: number[]) => xs.map(d => (d + 1) % 10);
 
@@ -84,7 +91,7 @@ describe('Oracle Even/Odd', () => {
 describe('Oracle Over/Under', () => {
     it('reads every Over 1-4 and Under 5-8 contract with every layer', () => {
         const reads = scanOverUnder({ A: random(1000) }, ['A']);
-        expect(reads).toHaveLength(OU_CONTRACTS.length);
+        expect(reads).toHaveLength(ORACLE_CONTRACTS.length);
         for (const r of reads) {
             const keys = r.layers.map(l => l.key);
             for (const k of ['pulse', 'kalman', 'special', 'losing', 'winning', 'multi', 'meter', 'viability', 'apex']) expect(keys).toContain(k);
@@ -150,7 +157,7 @@ describe('Oracle scan', () => {
     });
 
     it('Over/Under signals carry the engine barrier', () => {
-        const scan = runOracleScan('OVER/UNDER', { R_10: random(1000), R_25: random(1000) }, ['R_10', 'R_25']);
+        const scan = runOracleScan('OVER/UNDER', { R_10: passingBoard(), R_25: passingBoard() }, ['R_10', 'R_25']);
         const pick = scan.best ?? scan.fallback;
         expect(pick).not.toBeNull();
         expect(['OVER', 'UNDER']).toContain(pick?.contractType);
@@ -217,7 +224,7 @@ describe('OracleScanner', () => {
     it('Over/Under does not answer before its assessment is over, then names a contract', () => {
         jest.useFakeTimers();
         let clock = 0;
-        const feed = fakeFeed({ R_10: random(1000), R_25: random(1000), R_50: random(1000) });
+        const feed = fakeFeed({ R_10: passingBoard(), R_25: passingBoard(), R_50: passingBoard() });
         const found: string[] = [];
         const progress: number[] = [];
         const scanner = new OracleScanner(feed, { throttleMs: 0, assessMs: 18_000, minReadyShare: 0.1, now: () => clock });
@@ -232,7 +239,7 @@ describe('OracleScanner', () => {
         clock = 18_000;
         jest.advanceTimersByTime(9_000);
         expect(found).toHaveLength(1);
-        expect(found[0]).toMatch(/^(OVER[1-4]|UNDER[5-8])$/);
+        expect(found[0]).toMatch(/^(OVER[23]|UNDER[67])$/);
         expect(Math.max(...progress)).toBeGreaterThanOrEqual(18_000);
         jest.useRealTimers();
     });
@@ -296,13 +303,13 @@ describe('Oracle losing-digit risk', () => {
         const base = scanOverUnder({ A: random(1000), B: random(1000) }, ['A', 'B']);
         const hotA = base.map(r =>
             r.symbol !== 'A'
-                ? r
+                ? { ...r, vetoed: false, tier: 'BEST' as const }
                 : {
                       ...r,
                       vetoed: true,
                       tier: null,
                       risk: { ...r.risk, level: 'HIGH' as const, detail: HOT },
-                      layers: r.layers.map(l => (l.key === 'risk' ? { ...l, ok: false, hard: true, detail: HOT } : l)),
+                      layers: r.layers.map(l => (l.key === 'risk' ? { ...l, ok: false, hard: true, detail: HOT } : { ...l, hard: false })),
                   }
         );
         const calls = marketCalls(hotA);
@@ -315,7 +322,7 @@ describe('Oracle losing-digit risk', () => {
 
     it('never offers a vetoed contract as the verdict', () => {
         // The barrier and digit-psychology rules veto most random boards, so a handful of markets keeps one contract clear.
-        const markets = { A: hot(600), B: random(1000), C: random(1000), D: random(1000), E: random(1000), F: random(1000), G: random(1000), H: random(1000) };
+        const markets = { A: hot(600), B: passingBoard() };
         const reads = scanOverUnder(markets, Object.keys(markets));
         const tracker = new StabilityTracker();
         tracker.observe(reads);

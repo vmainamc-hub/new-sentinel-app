@@ -1,4 +1,4 @@
-import { OU_CONTRACTS, readLossRisk, readOverUnder, scanOverUnder } from '../over-under';
+import { ORACLE_CONTRACTS, OU_CONTRACTS, readLossRisk, readOverUnder, scanOverUnder } from '../over-under';
 import { readSpeed, SPEED_MIN_TICKS, SPEED_WINDOWS } from '../speed';
 
 // Over 2 loses on 0, 1, 2 (fair 30%) and wins on 3-9 (fair 70%).
@@ -115,7 +115,7 @@ describe('Oracle losing-digit risk is judged by direction first', () => {
 describe('Oracle speed layer', () => {
     it('adds a Speed layer and a Bars layer to every contract', () => {
         const reads = scanOverUnder({ A: flatLow(1000) }, ['A']);
-        expect(reads).toHaveLength(OU_CONTRACTS.length);
+        expect(reads).toHaveLength(ORACLE_CONTRACTS.length);
         for (const r of reads) {
             const keys = r.layers.map(l => l.key);
             expect(keys).toContain('speed');
