@@ -18,6 +18,7 @@ import { type FeedSnapshot, SixfoldFeed } from '../../sixfold/feed';
 import { type EvenOddCheck, type EvenOddRead, type Parity, readBothParities, EO_MIN_TICKS } from './even-odd';
 import { OU_MIN_TICKS, type OverUnderRead, type RiskLevel, scanOverUnder, type Layer, OU_CONTRACTS } from './over-under';
 import type { EdgeRead } from './edge-digits';
+import type { BarrierRead, PsychologyRead } from './digit-psychology';
 import { type Bot93Note, type Bot93Row, type Bot93Snapshot, bot93Rows } from './bot93-support';
 
 export type OracleKind = 'EVEN/ODD' | 'OVER/UNDER';
@@ -64,6 +65,10 @@ export type OracleSignal = {
     risk: RiskLevel | null;
     /** Over/Under: digits 0, 1, 8 and 9 for this contract. */
     edge?: EdgeRead;
+    /** Over/Under: the contract's barrier digit (at least 10%, not increasing). */
+    barrierRead?: BarrierRead;
+    /** Over/Under: which side has the low, rising digits. */
+    psychology?: PsychologyRead;
     /** Over/Under: what Bot 93 Gate says about this market and contract (verdict, observer, entry pattern). null when it has nothing usable. */
     bot93?: Bot93Note | null;
 };
@@ -230,6 +235,8 @@ const overUnderSignal = (
     rules: null,
     risk: r.risk.level,
     edge: r.edge,
+    barrierRead: r.barrierRead,
+    psychology: r.psychology,
     bot93: r.bot93,
 });
 
