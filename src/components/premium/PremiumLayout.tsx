@@ -75,6 +75,7 @@ const SixfoldPage = lazy(() => import('./sixfold/SixfoldSimplePage'));
 const AiIntelPage = lazy(() => import('./ai-intel/AiIntelPage'));
 const QuantIntelPage = lazy(() => import('./quant-intel/QuantIntelPage'));
 const AiIntelBridge = lazy(() => import('./ai-intel/AiIntelBridge'));
+const Bot93Bridge = lazy(() => import('./hub360/Bot93Bridge'));
 // Its runner trades on its own, so the bridge stays mounted on every tab (Run Panel hand-off, Stop sync, session-drop stop).
 const SixfoldBridge = lazy(() => import('./sixfold/sixfold-bridge'));
 // Sixfold is the fused tool (it absorbed Vanguard): it watches every market (Volatility, 1s Volatility and Jump indices).
@@ -280,6 +281,7 @@ const PremiumLayout = observer(() => {
         <Suspense fallback={null}><SentinelAiBridge /></Suspense>
         <Suspense fallback={null}><SixfoldBridge /></Suspense>
         <Suspense fallback={null}><AiIntelBridge /></Suspense>
+        <Suspense fallback={null}><Bot93Bridge openBotBuilder={openBotBuilder} /></Suspense>
         <PremiumHeader active={section} navigation={customization.navigation} onChange={changeSection} />
         <main className='prodb-premium-content'>
             {hubGroup && (
