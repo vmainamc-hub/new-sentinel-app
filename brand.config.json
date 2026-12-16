@@ -1,23 +1,23 @@
 {
   "brand_name": "Apex Sentinel",
-  "brand_domain": "masikatraders.netlify.app",
+  "brand_domain": "iconictraders.netlify.app",
   "brand_hostname": {
-    "staging": "masikatraders.netlify.app",
-    "production": "masikatraders.netlify.app"
+    "staging": "iconictraders.netlify.app",
+    "production": "iconictraders.netlify.app"
   },
-  "domain_name": "masikatraders.netlify.app",
+  "domain_name": "iconictraders.netlify.app",
   "sites": {
     "default_site": "apex-sentinel",
     "entries": [
       {
         "id": "apex-sentinel",
         "hosts": [
-          "masikatraders.netlify.app",
+          "iconictraders.netlify.app",
           "localhost"
         ],
         "display_domain": "Apex Sentinel",
-        "website_url": "https://masikatraders.netlify.app",
-        "redirect_uri": "https://masikatraders.netlify.app/callback",
+        "website_url": "https://iconictraders.netlify.app",
+        "redirect_uri": "https://iconictraders.netlify.app/callback",
         "client_id": "34BIr72thLXMJHaL9PQxN",
         "scopes": [
           "trade"
@@ -119,10 +119,10 @@
     },
     "hostname": {
       "production": {
-        "com": "masikatraders.netlify.app"
+        "com": "iconictraders.netlify.app"
       },
       "staging": {
-        "com": "masikatraders.netlify.app"
+        "com": "iconictraders.netlify.app"
       }
     },
     "auth2_url": {
