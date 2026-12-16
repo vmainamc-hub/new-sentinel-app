@@ -889,3 +889,20 @@ input:checked + .shub-toggle-track:before { transform: translateX(14px); }
 .or-edge-grid li.is-fail { background: var(--or-soft); }
 .or-psy-grid { grid-template-columns: repeat(5, 1fr); }
 .or-psy-grid li.is-fail { border-color: #e5484d; background: rgba(229, 72, 77, 0.1); }
+
+/* Results log: folded under the settings */
+.or-log { margin-top: 10px; color: var(--or-ink); }
+.or-log-title { cursor: pointer; font-size: 12px; font-weight: 800; }
+.or-log-total { margin: 8px 0; font-size: 12px; font-weight: 700; }
+.or-log-actions { display: flex; gap: 8px; margin-bottom: 8px; }
+.or-log-actions .or-btn { flex: 1; padding: 8px; }
+.or-log-signal { border-top: 1px solid var(--or-line); padding: 6px 0; }
+.or-log-signal > summary { cursor: pointer; font-size: 12px; }
+.or-log-signal > summary strong, .or-log-signal > summary span { display: block; }
+.or-log-signal > summary span { color: var(--or-muted); font-size: 11px; }
+.or-log-scroll { overflow-x: auto; margin-top: 6px; }
+.or-log table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.or-log th, .or-log td { padding: 4px; text-align: left; border-bottom: 1px solid var(--or-line); white-space: nowrap; }
+.or-log tr.is-won td:last-child { color: var(--or-green); font-weight: 700; }
+.or-log tr.is-lost td:last-child { color: #e5484d; font-weight: 700; }
+.or-log-meta { margin: 6px 0; font-size: 11px; color: var(--or-muted); }

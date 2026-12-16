@@ -291,6 +291,11 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
             feed = null;
         },
 
+        /** The entry digit that sent the trade now open, for the page's records. Null when it went out without one. */
+        get usedDigit(): number | null {
+            return used ? used.digit : null;
+        },
+
         /** Test and page helpers. */
         get waiting(): boolean {
             return armed !== null;
