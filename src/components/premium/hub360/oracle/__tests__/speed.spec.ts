@@ -1,4 +1,4 @@
-import { ORACLE_CONTRACTS, OU_CONTRACTS, readLossRisk, readOverUnder, scanOverUnder } from '../over-under';
+import { ORACLE_CONTRACTS, readLossRisk, readOverUnder, scanOverUnder } from '../over-under';
 import { readSpeed, SPEED_MIN_TICKS, SPEED_WINDOWS } from '../speed';
 
 // Over 2 loses on 0, 1, 2 (fair 30%) and wins on 3-9 (fair 70%).
