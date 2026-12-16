@@ -900,3 +900,7 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 
 ## Oracle: no losing digit may show red
 - `readOperatorRules` now takes the contract: every losing digit (barrier included) must be at least 10% and not increasing, hard veto. On simulated random digits, 111 of 1000 market snapshots had any qualifying contract.
+
+## Oracle results log
+- `oracle/results-log.ts` + `hub360/ResultsLog.jsx`: folded panel under the settings. One entry per traded signal (strength, tier, digits, checks) with every run (contract, entry digit, exit digit, stake, result; paper marked), CSV export, clear. localStorage, newest 200 signals. Write-only from the page's existing buy/settle points; no trading behaviour changed.
+- Checked: log tests incl. component render, build; full jest has the same 11 failures as main. Not checked: live Deriv run.

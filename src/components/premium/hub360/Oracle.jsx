@@ -11,9 +11,11 @@ import { readExecutionSpeed, SLOW_DELAY_MS } from '../execution-speed';
 import { isEngineKind, oracleFeed, oracleScanner, setBot93Source } from './oracle/oracle-engine';
 import { bot93Monitor } from './bot93-monitor';
 import { createEntryRunner } from '../overlord-engine/entry-runner';
+import { lastDigitOf, logRunOpened, logRunSettled, snapshotSignal } from './oracle/results-log';
+import ResultsLog from './ResultsLog';
 import { fallbackDecimals } from '../overlord-engine/legacy';
 import {
-  clampBarrier, digitOfQuote, freshVh,
+  clampBarrier, describeTrade, digitOfQuote, freshVh,
   nextTrade, normalizeVh, tradeWins, vhAfterReal, vhAfterVirtual,
 } from './oracle/trade-plan';
 
@@ -179,6 +181,7 @@ const Oracle = () => {
   const entryStrictRef = useRef(entryStrict);
   entryStrictRef.current = entryStrict;
   const [entryPanel, setEntryPanel] = useState(null); // what the Entry Digit Lab panel shows, null: nothing to show
+  const loggedSignalRef = useRef(null); // the signal on screen, as the results log will record it
   const entryRunnerRef = useRef(null); // Run's wait for the entry digit (overlord-engine/entry-runner.ts), built once below
   const durationRef = useRef("1");
   const [vhMode, setVhMode] = useState("STREAK");
@@ -611,6 +614,14 @@ const Oracle = () => {
       transaction_ids: { buy: id },
     };
     pushPaper(virtualOpenRef.current.row);
+    logRunOpened(loggedSignalRef.current, {
+      id: String(id),
+      contract: describeTrade(plan.type, plan.barrier),
+      entryDigit: entryRunnerRef.current?.usedDigit ?? null,
+      paper: true,
+      stake: null,
+      account: client?.loginid || '',
+    });
     logMessage(`Virtual ${plan.type}${plan.barrier !== null ? ` ${plan.barrier}` : ""}${plan.recovery ? " (recovery)" : ""} on ${symbolNames[market] || market}: paper trade, no money staked.`);
 
     if (virtualTimerRef.current) clearTimeout(virtualTimerRef.current);
@@ -805,6 +816,7 @@ const Oracle = () => {
       virtualTimerRef.current = null;
     }
     const won = tradeWins(v.type, v.barrier, digit);
+    logRunSettled(String(v.id), { won, profit: null, exitDigit: digit });
     pushPaper({
       ...v.row,
       is_sold: 1,
@@ -1016,6 +1028,14 @@ const Oracle = () => {
       setProposalError("");
 
       publishNativeContract(transactionPayload);
+      logRunOpened(loggedSignalRef.current, {
+        id: contractKey,
+        contract: describeTrade(tradeMeta.uiContractType, tradeMeta.barrier ?? null),
+        entryDigit: entryRunnerRef.current?.usedDigit ?? null,
+        paper: false,
+        stake: Number(transactionPayload.buy_price),
+        account: client?.loginid || '',
+      });
       run_panel?.setHasOpenContract?.(true);
       run_panel?.setContractStage?.(contract_stages.PURCHASE_RECEIVED);
 
@@ -1148,6 +1168,11 @@ const Oracle = () => {
       activeContractsRef.current.delete(contractKey);
       lastProcessedContractIdRef.current = contractKey;
       totalProfitRef.current += profit;
+      logRunSettled(contractKey, {
+        won: profit > 0,
+        profit,
+        exitDigit: lastDigitOf(contract.exit_spot_display_value ?? contract.exit_tick_display_value),
+      });
 
       setTotalProfit(totalProfitRef.current.toFixed(2));
       setTotalRuns(p => p + 1);
@@ -1722,6 +1747,7 @@ const syncSignalToBot = (signal) => {
     setCurrentScanSymbol('');
     setStrongestSignal(best);
     setSignalTimeLeft(60);
+    loggedSignalRef.current = snapshotSignal(best);
 
     symbolRef.current = best.symbol;
     contractTypeRef.current = best.contractType;
@@ -2295,6 +2321,8 @@ const syncSignalToBot = (signal) => {
             </div>
           )}
         </div>
+
+        <ResultsLog />
 
         {proposalError && (
           <div className="or-error">
