@@ -1,4 +1,7 @@
+import { api_base } from '../../../api/api-base';
 import Purchase from '../Purchase';
+
+jest.mock('../../../api/api-base', () => ({ api_base: {} }));
 
 const make = ({ stopped = false } = {}) => {
     const Engine = Purchase(class {});
@@ -47,4 +50,28 @@ describe('no purchase after Stop', () => {
         await engine.purchase('DIGITOVER');
         expect(engine.purchaseNow).toHaveBeenCalledWith('DIGITOVER');
     });
+
+    it('only warns when Deriv confirms a buy that was sent before Stop', async () => {
+        const Engine = Purchase(class {});
+        const engine = new Engine();
+        engine.$scope = { stopped: false };
+        engine.vhIsVirtualNext = jest.fn().mockReturnValue(false);
+        engine.store = { getState: () => ({ scope: 'BEFORE_PURCHASE' }), dispatch: jest.fn() };
+        engine.options = { timeMachineEnabled: false };
+        engine.tradeOptions = { amount: 1, symbol: 'R_10', duration: 1, duration_unit: 't', currency: 'USD', basis: 'stake' };
+        engine.subscribeOpenContract = jest.fn();
+        api_base.api = {
+            send: jest.fn(() => {
+                engine.$scope.stopped = true; // Stop pressed while the request is on its way
+                return Promise.resolve({ buy: { transaction_id: 7, contract_id: 8, buy_price: 1 } });
+            }),
+        };
+
+        await engine.purchase('DIGITEVEN');
+
+        expect(api_base.api.send).toHaveBeenCalledTimes(1);
+        expect(engine.subscribeOpenContract).not.toHaveBeenCalled();
+        expect(engine.store.dispatch).not.toHaveBeenCalled();
+    });
 });
+

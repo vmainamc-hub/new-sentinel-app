@@ -122,13 +122,9 @@ export default class RunPanelStore {
         return this.is_running || this.has_open_contract;
     }
 
+    // Stop must work while a buy is on its way to Deriv: a press that is ignored there lets the bot keep trading.
     get is_stop_button_disabled() {
-        if (this.is_contract_buying_in_progress) {
-            return false;
-        }
-        return [contract_stages.PURCHASE_SENT as number, contract_stages.IS_STOPPING as number].includes(
-            this.contract_stage
-        );
+        return this.contract_stage === (contract_stages.IS_STOPPING as number);
     }
 
     get is_clear_stat_disabled() {

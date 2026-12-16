@@ -1,6 +1,6 @@
 import { LogTypes } from '../../../constants/messages';
 import { api_base } from '../../api/api-base';
-import { contractStatus, info, log } from '../utils/broadcast';
+import { contractStatus, info, log, notify } from '../utils/broadcast';
 import { doUntilDone, getUUID, recoverFromError, tradeOptionToBuy } from '../utils/helpers';
 import { purchaseSuccessful } from './state/actions';
 import { BEFORE_PURCHASE } from './state/constants';
@@ -56,6 +56,16 @@ export default Engine =>
 
             const onSuccess = response => {
                 const { buy } = response;
+
+                // Stop was pressed while this buy was already at Deriv. It cannot be recalled: say so, and do not
+                // start following it or carry on from it.
+                if (this.isPurchaseStopped()) {
+                    notify(
+                        'warn',
+                        `A trade was already sent to Deriv before Stop and could not be cancelled (transaction ${buy.transaction_id}). Check Reports for its result. No further trades will be placed.`
+                    );
+                    return;
+                }
 
                 contractStatus({
                     id: 'contract.purchase_received',
