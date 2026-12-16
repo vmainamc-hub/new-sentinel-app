@@ -1980,6 +1980,34 @@ const syncSignalToBot = (signal) => {
                 </ul>
               </div>
             )}
+            {strongestSignal.barrierRead && strongestSignal.psychology && (
+              <div className="or-edge">
+                <span className="or-label">
+                  Barrier digit {strongestSignal.barrierRead.digit} · {strongestSignal.barrierRead.pass ? 'rule met' : 'rule broken'}
+                </span>
+                <p className={`or-note${strongestSignal.barrierRead.pass ? '' : ' or-note--warn'}`}>
+                  {strongestSignal.barrierRead.detail}
+                </p>
+                <span className="or-label">
+                  Digit psychology · {strongestSignal.psychology.pass ? 'low winning digits catching up' : strongestSignal.psychology.verdict.toLowerCase().replace(/_/g, ' ')}
+                </span>
+                <ul className="or-edge-grid or-psy-grid">
+                  {[...strongestSignal.psychology.losing.digits, ...strongestSignal.psychology.winning.digits]
+                    .sort((a, b) => a.digit - b.digit)
+                    .map(d => {
+                      const losing = strongestSignal.psychology.losing.digits.some(x => x.digit === d.digit);
+                      const bad = losing && (d.move === 'RISING' || d.starved);
+                      return (
+                        <li key={d.digit} className={bad ? 'is-fail' : !losing && d.move === 'RISING' ? 'is-ok' : ''}>
+                          <b>{d.digit}</b>
+                          <span>{d.pct.toFixed(1)}% {d.move === 'RISING' ? '▲' : d.move === 'FALLING' ? '▼' : '▬'}</span>
+                          <small>{losing ? 'loses' : 'wins'}{d.starved ? ' · low' : ''}</small>
+                        </li>
+                      );
+                    })}
+                </ul>
+              </div>
+            )}
             {flaggedMarkets.length > 0 && (
               <p className="or-note">
                 Flagged and skipped: {flaggedMarkets.slice(0, 3).map(m => m.name).join(', ')}
