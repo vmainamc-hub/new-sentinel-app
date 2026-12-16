@@ -400,6 +400,7 @@ export const ToolboxItems = () =>
                     <Block type='market_tick_count' />
                     <Block type='market_digit_count' />
                     <Block type='market_last_digit_list' />
+                    <Block type='market_gate_cleared' />
                     <Block type='trade_market' />
                     <Block type='check_direction' />
                     <Block type='is_candle_black' />

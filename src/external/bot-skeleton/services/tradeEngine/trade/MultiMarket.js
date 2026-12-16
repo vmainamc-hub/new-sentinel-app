@@ -11,6 +11,7 @@ import { createError } from '../../../utils/error';
  *   Bot.getMarketTickCount(symbol)            ticks available (0 while warming up, or if the feed went stale)
  *   Bot.getMarketDigitCount(symbol, n, skip, digits)   ticks, among the n ending `skip` ticks ago, with last digit in `digits`
  *   Bot.getMarketDigits(symbol)               raw last-digit list, oldest first
+ *   Bot.isMarketCleared(symbol)               true only while the Bot 93 Gate passes every check for the market
  *   Bot.setTradeMarket(symbol)                the next purchase is made on this market (resets on every trade restart)
  *
  * Only the purchase market changes. The tick loop keeps following the market chosen in the Trade definition, so no
@@ -51,6 +52,8 @@ export default Engine =>
 
             // Loaded on demand so the trade engine does not depend on the Sentinel engine at import time.
             const { derivBus } = await import('@/external/tick-bus/tick-bus');
+            const { bot93Monitor } = await import('@/components/premium/hub360/bot93-monitor');
+            this.multi_market_gate = bot93Monitor;
             this.multi_market_bus = derivBus;
             this.multi_market_symbols = new Set(symbols);
             this.multi_market_release = derivBus.subscribe(symbols);
@@ -90,6 +93,11 @@ export default Engine =>
 
         getMarketDigits(symbol) {
             return this.isMarketReadable(symbol) ? this.multi_market_bus.getDigits(String(symbol)) : [];
+        }
+
+        /** Fails closed: an unwatched or silent market, or a Gate that is not running, is never cleared. */
+        isMarketCleared(symbol) {
+            return this.isMarketReadable(symbol) && Boolean(this.multi_market_gate?.isCleared(String(symbol)));
         }
 
         setTradeMarket(symbol) {

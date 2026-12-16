@@ -133,14 +133,7 @@ export const createBot93Monitor = ({ bus, storage = null, now = Date.now, evalMs
     };
 
     const evaluateMarket = (rec, t) => {
-        const digits = bus.getDigits(rec.symbol);
-        const assessment = assessBot93Market(digits, {
-            symbol: rec.symbol,
-            mode: 'normal',
-            minScorePct: cfg.minScorePct,
-            dangerLimit: cfg.dangerLimit,
-            shiftLimit: cfg.shiftLimit,
-        });
+        const assessment = assess(rec.symbol);
         rec.assessment = assessment;
         rec.verdict = marketVerdict(assessment, healthOf(rec), cfg);
 
@@ -181,6 +174,30 @@ export const createBot93Monitor = ({ bus, storage = null, now = Date.now, evalMs
         }
         rec.dirty = false;
         persistDirty = true;
+    };
+
+    const assess = symbol =>
+        assessBot93Market(bus.getDigits(symbol), {
+            symbol,
+            mode: 'normal',
+            minScorePct: cfg.minScorePct,
+            dangerLimit: cfg.dangerLimit,
+            shiftLimit: cfg.shiftLimit,
+        });
+
+    /**
+     * May a bot buy on this market now? Only if the card shows FAVOURS and every check still passes on the latest
+     * ticks. The shown state alone can lag a new warning by a few seconds.
+     */
+    const isCleared = symbol => {
+        const rec = markets.get(symbol);
+        if (!running || !rec || rec.vMemory?.shown !== 'FAVOURABLE') return false;
+        if (!(bus.getAgeMs(symbol) <= cfg.staleAfterMs)) return false;
+        try {
+            return marketVerdict(assess(symbol), healthOf(rec), cfg).state === 'FAVOURABLE';
+        } catch {
+            return false;
+        }
     };
 
     const rowOf = (rec, t) => {
@@ -425,5 +442,6 @@ export const createBot93Monitor = ({ bus, storage = null, now = Date.now, evalMs
             evaluate();
         },
         isRunning: () => running,
+        isCleared,
     };
 };

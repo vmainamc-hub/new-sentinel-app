@@ -307,4 +307,23 @@ describe('monitor', () => {
         expect(() => monitor.evaluateNow()).not.toThrow();
         expect(monitor.getSnapshot().markets).toHaveLength(13);
     });
+
+    test('clears a market for buying only while every check passes on the latest ticks', () => {
+        const bus = fakeBus();
+        let clock = 40_000_000;
+        const monitor = createBot93Monitor({ bus, now: () => clock, evalMs: 1e9, saveMs: 1e9, options: { minScorePct: 0 } });
+        expect(monitor.isCleared('R_10')).toBe(false); // not running
+        monitor.start();
+        bus.seed('R_10', stream(1000, 3).map(d => d % 7)); // only digits 0-6: every Under 7 wins
+        for (let i = 0; i < 4; i += 1) monitor.evaluateNow();
+        expect(monitor.getSnapshot().markets.find(m => m.symbol === 'R_10').state).toBe('FAVOURABLE');
+        expect(monitor.isCleared('R_10')).toBe(true);
+        expect(monitor.isCleared('R_25')).toBe(false); // no ticks
+        bus.state.age.R_10 = 60000;
+        expect(monitor.isCleared('R_10')).toBe(false); // silent feed
+        // a burst of high digits blocks it at once, before the card is re-evaluated
+        for (let i = 0; i < 150; i += 1) bus.push('R_10', 9, 2_000_000 + i * 1000);
+        expect(monitor.getSnapshot().markets.find(m => m.symbol === 'R_10').state).toBe('FAVOURABLE');
+        expect(monitor.isCleared('R_10')).toBe(false);
+    });
 });

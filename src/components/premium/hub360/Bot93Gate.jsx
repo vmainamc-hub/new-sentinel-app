@@ -133,6 +133,7 @@ const Bot93Gate = () => {
                         <span className='b93-count b93-count--bad'><b>{verdict.counts.hostile}</b> warning</span>
                         {verdict.counts.collecting + verdict.counts.stale > 0 && <span className='b93-count b93-count--dim'><b>{verdict.counts.collecting + verdict.counts.stale}</b> not ready</span>}
                     </div>
+                    <div className='b93-muted b93-small'>You can run it on any answer: it only buys on FAVOURS markets and waits otherwise.</div>
                     <button type='button' className='b93-btn' onClick={loadBot} disabled={loadState.busy}>
                         {loadState.busy ? 'Loading…' : 'Load Bot 93 into Bot Builder'}
                     </button>
@@ -150,7 +151,7 @@ const Bot93Gate = () => {
                             </button>
                         ))}
                     </div>
-                    <p className='b93-muted b93-small'>Bot 93 trades whichever market meets its own entry rules. Markets marked WARNING below are the ones to be wary of.</p>
+                    <p className='b93-muted b93-small'>Bot 93 only buys on a market marked FAVOURS that also meets its own entry rules.</p>
                 </section>
             )}
             {verdict.state !== 'RUN' && reasons.length > 0 && (

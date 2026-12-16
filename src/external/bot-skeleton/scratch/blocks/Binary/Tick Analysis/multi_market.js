@@ -171,6 +171,42 @@ javascriptGenerator.forBlock.market_last_digit_list = block => {
     return [`Bot.getMarketDigits(${symbol})`, ORDER_ATOMIC];
 };
 
+// Boolean: does the Bot 93 Gate pass every check for this market right now?
+window.Blockly.Blocks.market_gate_cleared = {
+    init() {
+        this.jsonInit(this.definition());
+    },
+    definition() {
+        return {
+            message0: localize('Bot 93 Gate clears market %1'),
+            args0: [{ type: 'input_value', name: 'SYMBOL', check: ['String'] }],
+            output: 'Boolean',
+            outputShape: window.Blockly.OUTPUT_SHAPE_HEXAGONAL,
+            ...baseColours(),
+            tooltip: localize(
+                'True only while the Bot 93 Gate marks the market FAVOURS, with every check passed. False for any warning, any failed check, or when the market cannot be read.'
+            ),
+            category: window.Blockly.Categories.Tick_Analysis,
+        };
+    },
+    meta() {
+        return {
+            display_name: localize('Bot 93 Gate clears market'),
+            description: localize(
+                'Use it to block trades on markets the Bot 93 Gate does not pass. The market must also be listed in "Watch markets".'
+            ),
+        };
+    },
+    customContextMenu(menu) {
+        modifyContextMenu(menu);
+    },
+};
+
+javascriptGenerator.forBlock.market_gate_cleared = block => {
+    const symbol = javascriptGenerator.valueToCode(block, 'SYMBOL', ORDER_NONE) || "''";
+    return [`Bot.isMarketCleared(${symbol})`, ORDER_ATOMIC];
+};
+
 // Statement: choose the market of the next purchase (use in Before purchase, right before Purchase).
 window.Blockly.Blocks.trade_market = {
     init() {
