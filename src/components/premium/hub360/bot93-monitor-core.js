@@ -77,6 +77,8 @@ export const createBot93Monitor = ({ bus, storage = null, now = Date.now, evalMs
         counts: { live: 0, backfilled: 0 },
         observers: Object.fromEntries(OBSERVER_DEFS.map(def => [def.id, createObserver(def)])),
         dirty: true,
+        // Trades of this market on its own ticks: entry tick, then the exit tick that settles it. Only exits count.
+        chain: { t: 0, pending: false, exits: [], exitT: 0, usedT: 0 },
         assessment: null,
         verdict: null,
         vMemory: null,
@@ -99,13 +101,28 @@ export const createBot93Monitor = ({ bus, storage = null, now = Date.now, evalMs
         }
     };
 
+    const feedChain = (rec, t, digit) => {
+        const { chain } = rec;
+        if (!Number.isFinite(t) || t <= chain.t || !Number.isInteger(digit)) return;
+        if (chain.t && t - chain.t > cfg.gapMs) chain.pending = false; // never pair an entry across a gap
+        chain.t = t;
+        if (!chain.pending) {
+            chain.pending = true;
+            return;
+        }
+        chain.pending = false;
+        chain.exitT = t;
+        chain.exits.push(digit);
+        if (chain.exits.length > cfg.scoreTicks) chain.exits.shift();
+        rec.dirty = true; // a market is re-read when ITS next trade settles, so each one runs on its own clock
+    };
+
     const feedTick = (rec, t, digit, source) => {
         if (!Number.isFinite(t) || t <= rec.lastT || !Number.isInteger(digit)) return false;
         if (rec.lastT && t - rec.lastT > cfg.gapMs) markGap(rec, rec.lastT, t, source === 'backfilled');
         rec.lastT = t;
         OBSERVER_DEFS.forEach(def => feedObserver(rec.observers[def.id], def, digit));
         rec.counts[source] += 1;
-        rec.dirty = true;
         persistDirty = true;
         return true;
     };
@@ -113,9 +130,14 @@ export const createBot93Monitor = ({ bus, storage = null, now = Date.now, evalMs
     const onHistory = (symbol, ticks) => {
         const rec = markets.get(symbol);
         if (!rec || !Array.isArray(ticks)) return;
-        const digits = bus.getDigits(symbol);
-        if (digits.length !== ticks.length) return; // never pair ticks with misaligned digits
-        for (let i = 0; i < ticks.length; i += 1) feedTick(rec, ticks[i].t, digits[i], 'backfilled');
+        // The long history holds enough ticks for 1000 trades; the plain history holds only 500.
+        const list = bus.getLongTicks?.(symbol) ?? ticks;
+        const digits = bus.getLongDigits?.(symbol) ?? bus.getDigits(symbol);
+        if (digits.length !== list.length) return; // never pair ticks with misaligned digits
+        for (let i = 0; i < list.length; i += 1) {
+            feedChain(rec, list[i].t, digits[i]);
+            feedTick(rec, list[i].t, digits[i], 'backfilled');
+        }
     };
 
     const onTick = (symbol, tick) => {
@@ -123,6 +145,7 @@ export const createBot93Monitor = ({ bus, storage = null, now = Date.now, evalMs
         if (!rec || !tick) return;
         const digits = bus.getDigits(symbol);
         if (!digits.length) return;
+        feedChain(rec, tick.t, digits[digits.length - 1]);
         feedTick(rec, tick.t, digits[digits.length - 1], 'live');
     };
 
@@ -177,7 +200,7 @@ export const createBot93Monitor = ({ bus, storage = null, now = Date.now, evalMs
     };
 
     const assess = symbol =>
-        assessBot93Market(bus.getDigits(symbol), {
+        assessBot93Market(markets.get(symbol)?.chain.exits ?? [], {
             symbol,
             mode: 'normal',
             minScorePct: cfg.minScorePct,
@@ -186,18 +209,31 @@ export const createBot93Monitor = ({ bus, storage = null, now = Date.now, evalMs
         });
 
     /**
-     * May a bot buy on this market now? Only if the card shows FAVOURS and every check still passes on the latest
-     * ticks. The shown state alone can lag a new warning by a few seconds.
+     * May a bot buy on this market now? Only if the card shows FAVOURS, every check still passes on the latest
+     * trades, and the market's last tick was an exit, so that the next tick is a fresh entry. One buy per exit.
      */
     const isCleared = symbol => {
         const rec = markets.get(symbol);
         if (!running || !rec || rec.vMemory?.shown !== 'FAVOURABLE') return false;
+        if (rec.chain.pending || rec.chain.exitT === rec.chain.usedT) return false;
         if (!(bus.getAgeMs(symbol) <= cfg.staleAfterMs)) return false;
         try {
             return marketVerdict(assess(symbol), healthOf(rec), cfg).state === 'FAVOURABLE';
         } catch {
             return false;
         }
+    };
+
+    const markTraded = symbol => {
+        const rec = markets.get(symbol);
+        if (rec) rec.chain.usedT = rec.chain.exitT;
+    };
+
+    /** Seconds between this market's own ticks, measured from the latest 30. */
+    const tickSeconds = symbol => {
+        const recent = bus.getTicks?.(symbol)?.slice(-31) ?? [];
+        if (recent.length < 2) return null;
+        return (recent[recent.length - 1].t - recent[0].t) / (recent.length - 1) / 1000;
     };
 
     const rowOf = (rec, t) => {
@@ -207,6 +243,7 @@ export const createBot93Monitor = ({ bus, storage = null, now = Date.now, evalMs
         return {
             symbol: rec.symbol,
             name: marketName(rec.symbol),
+            tickSeconds: tickSeconds(rec.symbol),
             state: rec.vMemory?.shown ?? 'COLLECTING',
             raw: rec.verdict?.state ?? 'COLLECTING',
             summary: rec.verdict?.summary ?? 'Collecting ticks',
@@ -443,5 +480,7 @@ export const createBot93Monitor = ({ bus, storage = null, now = Date.now, evalMs
         },
         isRunning: () => running,
         isCleared,
+        markTraded,
+        getExitDigits: symbol => markets.get(symbol)?.chain.exits.slice() ?? [],
     };
 };

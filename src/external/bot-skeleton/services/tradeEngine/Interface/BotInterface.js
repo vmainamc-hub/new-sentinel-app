@@ -36,6 +36,7 @@ const getBotInterface = tradeEngine => {
         getMarketDigitCount: (symbol, window, skip, digits) =>
             tradeEngine.getMarketDigitCount(symbol, window, skip, digits),
         getMarketDigits: symbol => tradeEngine.getMarketDigits(symbol),
+        countByTrades: () => tradeEngine.countByTrades(),
         isMarketCleared: symbol => tradeEngine.isMarketCleared(symbol),
         setTradeMarket: symbol => tradeEngine.setTradeMarket(symbol),
         getAskPrice: contract_type => Number(getProposal(contract_type, tradeEngine).ask_price),

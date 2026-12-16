@@ -23,7 +23,7 @@ const savedMin = (() => {
 })();
 
 /** One monitor for the whole app: started by Bot93Bridge, read by the Bot 93 Gate screen. */
-export const bot93Monitor = createBot93Monitor({ bus: derivBus, storage, options: { minScorePct: savedMin } });
+export const bot93Monitor = createBot93Monitor({ bus: derivBus, storage, options: { minScorePct: savedMin }, evalMs: 1000 });
 
 export const saveMinScore = value => {
     try {

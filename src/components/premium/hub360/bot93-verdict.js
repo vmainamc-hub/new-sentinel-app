@@ -33,7 +33,7 @@ export const marketVerdict = (assessment, under7Recent, options = {}) => {
             state: 'COLLECTING',
             checks: [],
             hostile: [],
-            summary: `Collecting ticks (${have}/${a?.score?.required ?? 1000})`,
+            summary: `Collecting trades (${have}/${a?.score?.required ?? 1000})`,
         };
     }
 
@@ -50,7 +50,7 @@ export const marketVerdict = (assessment, under7Recent, options = {}) => {
         { id: 'regime', label: 'Lower digits (Under 7) are leading', passed: Boolean(a.lowerRegime.dominant), detail: a.lowerRegime.label, blocking: false },
         { id: 'shift', label: 'No sudden shift in the digit mix', passed: noShift, detail: `shift ${fmt(a.divergence, 3)} (limit ${cfg.shiftLimit})`, blocking: true },
         { id: 'cusum', label: 'No run of heavy Under 7 losses', passed: noCusum, detail: `CUSUM ${fmt(a.lossCusum)} (limit ${cfg.cusumLimit})`, blocking: true },
-        { id: 'accel', label: 'Losses are not speeding up', passed: noAccel, detail: a.lossAcceleration === null ? 'not enough ticks' : `${a.lossAcceleration >= 0 ? '+' : ''}${fmt(a.lossAcceleration * 100)} pts vs previous 100`, blocking: true },
+        { id: 'accel', label: 'Losses are not speeding up', passed: noAccel, detail: a.lossAcceleration === null ? 'not enough trades' : `${a.lossAcceleration >= 0 ? '+' : ''}${fmt(a.lossAcceleration * 100)} pts vs previous 100`, blocking: true },
         { id: 'calm', label: 'Digits are not swinging wildly', passed: calm, detail: `fluctuation ${fmt(a.fluctuation?.score, 0)}/100 (limit ${cfg.fluctuationLimit})`, blocking: true },
         { id: 'danger', label: `Danger score below ${cfg.dangerLimit}`, passed: safe, detail: `${a.danger}/100`, blocking: true },
         { id: 'health', label: 'Recent Under 7 results are healthy', passed: healthOk, detail: healthKnown ? `${fmt(under7Recent.rate)}% over last ${under7Recent.trades}` : `only ${under7Recent?.trades ?? 0} recent results so far`, blocking: true },

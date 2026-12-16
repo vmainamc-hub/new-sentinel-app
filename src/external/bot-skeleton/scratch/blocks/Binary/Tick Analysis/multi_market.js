@@ -171,6 +171,36 @@ javascriptGenerator.forBlock.market_last_digit_list = block => {
     return [`Bot.getMarketDigits(${symbol})`, ORDER_ATOMIC];
 };
 
+// Statement: read markets as trades (entry tick + exit tick) instead of single ticks.
+window.Blockly.Blocks.market_count_trades = {
+    init() {
+        this.jsonInit(this.definition());
+    },
+    definition() {
+        return {
+            message0: localize('Count watched markets by trades (entry tick + exit tick)'),
+            previousStatement: null,
+            nextStatement: null,
+            ...statementColours(),
+            tooltip: localize(
+                'The market tick count, digit count and digits list blocks then see only the exit digits: the ones a one-tick contract is won or lost on. Needs the Bot 93 Gate.'
+            ),
+            category: window.Blockly.Categories.Miscellaneous,
+        };
+    },
+    meta() {
+        return {
+            display_name: localize('Count markets by trades'),
+            description: localize('Use it once in Initialization, after "Watch markets".'),
+        };
+    },
+    customContextMenu(menu) {
+        modifyContextMenu(menu);
+    },
+};
+
+javascriptGenerator.forBlock.market_count_trades = () => 'Bot.countByTrades();\n';
+
 // Boolean: does the Bot 93 Gate pass every check for this market right now?
 window.Blockly.Blocks.market_gate_cleared = {
     init() {

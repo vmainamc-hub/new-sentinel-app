@@ -174,7 +174,7 @@ const Bot93Gate = () => {
                             onClick={() => setPicked(m.symbol)}
                         >
                             <div className='b93-market__top'><b>{m.symbol}</b><span>{m.stale ? 'NO TICKS' : STATE_LABEL[m.state]}</span></div>
-                            <div className='b93-market__name'>{m.name}</div>
+                            <div className='b93-market__name'>{m.name}{m.tickSeconds ? ` · ${m.tickSeconds.toFixed(1)}s per tick` : ''}</div>
                             <div className='b93-market__row'><span>Score</span><b>{m.sample >= 1000 ? `${m.scorePct}%` : '–'}</b></div>
                             <div className='b93-market__row'><span>Danger</span><b>{m.danger === null || m.sample < 1000 ? '–' : `${m.danger}/100`}</b></div>
                             {m.sample < 1000 && <div className='b93-market__bar'><i style={{ width: `${Math.min(100, m.sample / 10)}%` }} /></div>}
@@ -196,7 +196,7 @@ const Bot93Gate = () => {
                     <div className='b93-cols'>
                         <div>
                             <h4>Is the market behaving?</h4>
-                            {selected.checks.length === 0 ? <p className='b93-muted b93-small'>Needs {Math.max(0, 1000 - selected.sample)} more ticks.</p> : (
+                            {selected.checks.length === 0 ? <p className='b93-muted b93-small'>Needs {Math.max(0, 1000 - selected.sample)} more trades.</p> : (
                                 <ul className='b93-checks'>
                                     {selected.checks.map(c => (
                                         <li key={c.id} className={c.passed ? 'is-pass' : 'is-fail'}>
@@ -230,7 +230,7 @@ const Bot93Gate = () => {
                                 <dt>Regime</dt><dd>{selected.regime}{selected.regimeSince ? ` · ${span(Date.now() - selected.regimeSince)}` : ''}{selected.regimePrev ? ` (was ${selected.regimePrev})` : ''}</dd>
                                 <dt>Danger</dt><dd>{selected.danger === null ? '–' : `${selected.danger}/100`}</dd>
                                 <dt>Fluctuation</dt><dd>{selected.fluctuation === null ? '–' : `${num(selected.fluctuation)}/100`}</dd>
-                                <dt>Under 7 share (last 300)</dt><dd>{pct(selected.underRate === null ? null : selected.underRate * 100)}</dd>
+                                <dt>Under 7 wins (last 300 trades)</dt><dd>{pct(selected.underRate === null ? null : selected.underRate * 100)}</dd>
                                 <dt>Under 7 estimate</dt><dd>{selected.bayesian ? `${pct(selected.bayesian.mean)} (${pct(selected.bayesian.lower)}–${pct(selected.bayesian.upper)})` : '–'}</dd>
                                 <dt>Entropy</dt><dd>{selected.entropy === null ? '–' : num(selected.entropy, 3)}</dd>
                                 <dt>If Bot 93 enters recovery</dt><dd>{selected.recoveryWins === null ? '–' : `${selected.recoveryWins}/10 last digits under 6 (needs 5)`}</dd>
@@ -307,7 +307,7 @@ const Bot93Gate = () => {
             </section>
 
             <p className='b93-foot'>
-                This gate reads recent ticks and says whether conditions look good or bad for Bot 93. It is not a prediction of the next digit and not a promise of profit: the digits are random and every contract pays less than its fair odds. It only watches while the app is open, and it never buys anything. Bot 93 itself must still be run by you.
+                Every check counts trades, not ticks: an entry tick, then the exit tick that wins or loses, on each market's own ticks. This gate reads recent trades and says whether conditions look good or bad for Bot 93. It is not a prediction of the next digit and not a promise of profit: the digits are random and every contract pays less than its fair odds. It only watches while the app is open, and it never buys anything. Bot 93 itself must still be run by you.
             </p>
         </div>
     );

@@ -184,6 +184,8 @@ const fakeBus = () => {
         onStatus: cb => (cb('live'), () => undefined),
         getDigits: s => (state.digits[s] || []).slice(-1000),
         getTicks: s => (state.ticks[s] || []).slice(-1000),
+        getLongDigits: s => (state.digits[s] || []).slice(),
+        getLongTicks: s => (state.ticks[s] || []).slice(),
         getAgeMs: s => (state.age[s] === undefined ? Infinity : state.age[s]),
         seed: (symbol, digits, t0 = 1000) => {
             state.digits[symbol] = digits.slice();
@@ -220,13 +222,13 @@ describe('monitor', () => {
         const monitor = createBot93Monitor({ bus, now: () => clock, evalMs: 1e9, saveMs: 1e9 });
         monitor.start();
         expect([...new Set(bus.state.subscribed)].sort()).toEqual([...BOT93_MARKETS].sort());
-        BOT93_MARKETS.forEach((symbol, i) => bus.seed(symbol, stream(1000, i + 3)));
+        BOT93_MARKETS.forEach((symbol, i) => bus.seed(symbol, stream(2000, i + 3)));
         monitor.evaluateNow();
         const snap = monitor.getSnapshot();
         expect(snap.markets).toHaveLength(13);
         expect(['RUN', 'WAIT', 'DO NOT RUN', 'WARMING UP']).toContain(snap.verdict.state);
-        // 1000 seeded digits -> 500 completed trades per observer
-        expect(snap.markets[0].observers.every(o => o.trades === 500)).toBe(true);
+        // 2000 seeded digits -> 1000 completed trades per observer
+        expect(snap.markets[0].observers.every(o => o.trades === 1000)).toBe(true);
         // a duplicate tick (same timestamp) is ignored
         const before = monitor.getSnapshot().markets[0].observers[0].trades;
         const last = bus.state.ticks.R_10.at(-1).t;
@@ -262,7 +264,7 @@ describe('monitor', () => {
         let clock = 10_000_000;
         const m1 = createBot93Monitor({ bus: bus1, storage, now: () => clock, evalMs: 1e9, saveMs: 1e9 });
         m1.start();
-        BOT93_MARKETS.forEach((symbol, i) => bus1.seed(symbol, stream(1000, i + 11), 1000));
+        BOT93_MARKETS.forEach((symbol, i) => bus1.seed(symbol, stream(2000, i + 11), 1000));
         m1.evaluateNow();
         m1.stop();
         expect(storage.map.has(MONITOR_STORAGE_KEY)).toBe(true);
@@ -276,7 +278,7 @@ describe('monitor', () => {
         expect(snap.sinceVisit.awayMs).toBe(3 * 60 * 60 * 1000);
         expect(snap.events.some(e => e.type === 'gap')).toBe(true);
         // the saved trade counts survive, a pending entry does not
-        expect(snap.markets[0].observers[0].trades).toBe(500);
+        expect(snap.markets[0].observers[0].trades).toBe(1000);
         expect(snap.markets[0].observers[0].pending).toBeNull();
         m2.stop();
     });
@@ -286,7 +288,7 @@ describe('monitor', () => {
         let clock = 20_000_000;
         const monitor = createBot93Monitor({ bus, now: () => clock, evalMs: 1e9, saveMs: 1e9 });
         monitor.start();
-        BOT93_MARKETS.forEach((symbol, i) => bus.seed(symbol, stream(1000, i + 1)));
+        BOT93_MARKETS.forEach((symbol, i) => bus.seed(symbol, stream(2000, i + 1)));
         bus.state.age.R_10 = 60000;
         monitor.evaluateNow();
         const snap = monitor.getSnapshot();
@@ -298,7 +300,7 @@ describe('monitor', () => {
         const bus = fakeBus();
         const monitor = createBot93Monitor({ bus, now: () => 30_000_000, evalMs: 1e9, saveMs: 1e9 });
         monitor.start();
-        BOT93_MARKETS.forEach((symbol, i) => bus.seed(symbol, stream(1000, i + 5)));
+        BOT93_MARKETS.forEach((symbol, i) => bus.seed(symbol, stream(2000, i + 5)));
         const original = bus.getDigits;
         bus.getDigits = s => {
             if (s === 'R_25') throw new Error('boom');
@@ -314,7 +316,7 @@ describe('monitor', () => {
         const monitor = createBot93Monitor({ bus, now: () => clock, evalMs: 1e9, saveMs: 1e9, options: { minScorePct: 0 } });
         expect(monitor.isCleared('R_10')).toBe(false); // not running
         monitor.start();
-        bus.seed('R_10', stream(1000, 3).map(d => d % 7)); // only digits 0-6: every Under 7 wins
+        bus.seed('R_10', stream(2000, 3).map(d => d % 7)); // only digits 0-6: every Under 7 wins
         for (let i = 0; i < 4; i += 1) monitor.evaluateNow();
         expect(monitor.getSnapshot().markets.find(m => m.symbol === 'R_10').state).toBe('FAVOURABLE');
         expect(monitor.isCleared('R_10')).toBe(true);
@@ -322,8 +324,26 @@ describe('monitor', () => {
         bus.state.age.R_10 = 60000;
         expect(monitor.isCleared('R_10')).toBe(false); // silent feed
         // a burst of high digits blocks it at once, before the card is re-evaluated
-        for (let i = 0; i < 150; i += 1) bus.push('R_10', 9, 2_000_000 + i * 1000);
+        for (let i = 0; i < 300; i += 1) bus.push('R_10', 9, 2_000_000 + i * 1000);
         expect(monitor.getSnapshot().markets.find(m => m.symbol === 'R_10').state).toBe('FAVOURABLE');
         expect(monitor.isCleared('R_10')).toBe(false);
+    });
+
+    test('counts trades, not ticks: only exit digits are read, and a buy waits for an exit', () => {
+        const bus = fakeBus();
+        const monitor = createBot93Monitor({ bus, now: () => 50_000_000, evalMs: 1e9, saveMs: 1e9, options: { minScorePct: 0 } });
+        monitor.start();
+        bus.seed('R_25', [1, 2, 7, 0, 8, 2], 1000); // entries 1,7,8 · exits 2,0,2
+        expect(monitor.getExitDigits('R_25')).toEqual([2, 0, 2]);
+        const wins = stream(2000, 3).map((d, i) => (i % 2 ? d % 7 : 9)); // every entry is a 9, every exit wins
+        bus.seed('R_10', wins, 1000);
+        for (let i = 0; i < 4; i += 1) monitor.evaluateNow();
+        expect(monitor.isCleared('R_10')).toBe(true);
+        bus.push('R_10', 9, 3_000_000); // an entry: the trade is not settled yet
+        expect(monitor.isCleared('R_10')).toBe(false);
+        bus.push('R_10', 1, 3_001_000); // its exit
+        expect(monitor.isCleared('R_10')).toBe(true);
+        monitor.markTraded('R_10');
+        expect(monitor.isCleared('R_10')).toBe(false); // one buy per exit
     });
 });

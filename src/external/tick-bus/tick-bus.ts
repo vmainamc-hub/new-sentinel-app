@@ -7,10 +7,10 @@ type StatusListener = (s: BusStatus) => void;
 
 const MAX_BUFFER = 1000;
 /**
- * Ticks actually kept per market: the 1000 that getTicks / getDigits return, plus 100 older ones so countDigits can read a
- * 1000-tick window as it stood 100 ticks ago (a digit's share now against its share 100 ticks back).
+ * Ticks actually kept per market. getTicks / getDigits return the newest 1000. The rest is for countDigits (a window as it
+ * stood some ticks ago) and for getLongTicks: 1000 one-tick trades need 2000 ticks (entry tick + exit tick).
  */
-const KEEP_BUFFER = MAX_BUFFER + 100;
+const KEEP_BUFFER = MAX_BUFFER * 2 + 100;
 /** How often the per-market watchdog checks that every subscribed market is still delivering ticks. */
 const WATCHDOG_MS = 4000;
 /**
@@ -60,6 +60,13 @@ class DerivTickBus {
     }
     getDigits(s: string) {
         return (this.digits.get(s) || []).slice(-MAX_BUFFER);
+    }
+    /** Everything kept for a market (up to 2100 ticks), with the matching digits. */
+    getLongTicks(s: string) {
+        return (this.buffers.get(s) || []).slice();
+    }
+    getLongDigits(s: string) {
+        return (this.digits.get(s) || []).slice();
     }
     getPipSize(s: string) {
         return this.pip.get(s) ?? 2;

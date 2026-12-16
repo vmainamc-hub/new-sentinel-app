@@ -11,6 +11,7 @@ import { createError } from '../../../utils/error';
  *   Bot.getMarketTickCount(symbol)            ticks available (0 while warming up, or if the feed went stale)
  *   Bot.getMarketDigitCount(symbol, n, skip, digits)   ticks, among the n ending `skip` ticks ago, with last digit in `digits`
  *   Bot.getMarketDigits(symbol)               raw last-digit list, oldest first
+ *   Bot.countByTrades()                       the three reads above see only exit digits (entry tick + exit tick = 1 trade)
  *   Bot.isMarketCleared(symbol)               true only while the Bot 93 Gate passes every check for the market
  *   Bot.setTradeMarket(symbol)                the next purchase is made on this market (resets on every trade restart)
  *
@@ -73,6 +74,16 @@ export default Engine =>
             }
             this.multi_market_release = null;
             this.multi_market_symbols = null;
+            this.multi_market_by_trades = false;
+        }
+
+        countByTrades() {
+            this.multi_market_by_trades = true;
+        }
+
+        /** Exit digits of the market's own entry/exit pairs, oldest first. Empty without the Gate, never raw ticks. */
+        exitDigits(symbol) {
+            return this.isMarketReadable(symbol) ? (this.multi_market_gate?.getExitDigits(String(symbol)) ?? []) : [];
         }
 
         isMarketReadable(symbol) {
@@ -83,15 +94,25 @@ export default Engine =>
         }
 
         getMarketTickCount(symbol) {
+            if (this.multi_market_by_trades) return this.exitDigits(symbol).length;
             return this.isMarketReadable(symbol) ? this.multi_market_bus.getDigitCount(String(symbol)) : 0;
         }
 
         getMarketDigitCount(symbol, window, skip, digits) {
             if (!this.isMarketReadable(symbol)) return NaN;
+            if (this.multi_market_by_trades) {
+                const exits = this.exitDigits(symbol);
+                const size = Math.trunc(Number(window));
+                const back = Math.trunc(Number(skip));
+                if (!(size >= 1 && back >= 0 && exits.length >= size + back)) return NaN;
+                const wanted = new Set((Array.isArray(digits) ? digits : []).map(Number));
+                return exits.slice(exits.length - back - size, exits.length - back).filter(d => wanted.has(d)).length;
+            }
             return this.multi_market_bus.countDigits(String(symbol), window, skip, Array.isArray(digits) ? digits : []);
         }
 
         getMarketDigits(symbol) {
+            if (this.multi_market_by_trades) return this.exitDigits(symbol);
             return this.isMarketReadable(symbol) ? this.multi_market_bus.getDigits(String(symbol)) : [];
         }
 
@@ -122,6 +143,7 @@ export default Engine =>
                 );
             }
             this.tradeOptions = { ...this.tradeOptions, symbol: market };
+            this.multi_market_gate?.markTraded(market);
             return market;
         }
     };

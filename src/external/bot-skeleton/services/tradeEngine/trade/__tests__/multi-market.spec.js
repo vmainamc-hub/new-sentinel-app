@@ -182,3 +182,19 @@ describe('Virtual Hook with a switched market', () => {
         expect(e.settled[0].exit_digit).toBe(3);
     });
 });
+
+describe('counting by trades', () => {
+    it('reads only the exit digits, and never falls back to raw ticks', async () => {
+        const e = make();
+        await e.watchMarkets(['R_50']);
+        e.multi_market_gate = { getExitDigits: () => [2, 0, 2], isCleared: () => true, markTraded: jest.fn() };
+        e.countByTrades();
+        expect(e.getMarketDigits('R_50')).toEqual([2, 0, 2]);
+        expect(e.getMarketTickCount('R_50')).toBe(3);
+        expect(e.getMarketDigitCount('R_50', 2, 1, [2])).toBe(1);
+        expect(e.getMarketDigitCount('R_50', 4, 0, [2])).toBeNaN();
+        e.multi_market_gate = null;
+        expect(e.getMarketTickCount('R_50')).toBe(0);
+        expect(e.isMarketCleared('R_50')).toBe(false);
+    });
+});
