@@ -875,3 +875,11 @@ Deriv gives `proposal`, `proposal_open_contract`, `buy`, `sell` ONE shared budge
 - `brand.config.json`: the single site entry (`apex-sentinel`) now uses host `masikatraders.netlify.app` (+ `localhost`), website `https://masikatraders.netlify.app`, callback `https://masikatraders.netlify.app/callback`, brand/domain/hostname fields too. cleartraders.netlify.app is removed, so sign-in now fails closed there. Same Deriv app ID `34BIr72thLXMJHaL9PQxN`.
 - Needed outside the repo: register `https://masikatraders.netlify.app/callback` as a redirect URL on that app at developers.deriv.com.
 - Checked: `validate-site-registry.js` passes. NOT checked: a live sign-in on the new domain.
+
+## Oracle Over/Under: edge-digit rule (0, 1, 8, 9)
+
+- Operator rule in `oracle/edge-digits.ts`: the losing pair (Over 0,1; Under 8,9) above 10.3% of the last 1,000 ticks and not increasing; the winning pair at or under 10.3% and increasing. "Moving" = last 200 ticks differ from the 1,000-tick share by more than 0.5 points.
+- A losing edge digit that is increasing is a hard veto. All 8 conditions are needed for STRONG; contracts meeting them rank first. Shown on the signal card. Over/Under assessment 18 s -> 45 s.
+- Checked: oracle tests pass, tsc clean in oracle/, `npm run build` passes. Not checked: live Deriv run, card in a browser.
+- On simulated random digits STRONG went from 16 of 150 scans to 0 of 150 (all 8 conditions hold on about 0.3% of market-sides), so expect "Best available" almost always.
+

@@ -4,19 +4,20 @@
 // over Deriv's public socket), runs the Even/Odd and Over/Under engines on them and returns the verdict to trade.
 // Rise/Fall and Differs are not served yet.
 //
-// A scan is an ASSESSMENT, not a lookup. It keeps reading live ticks for a set time (15 s Even/Odd, 18 s Over/Under) and
+// A scan is an ASSESSMENT, not a lookup. It keeps reading live ticks for a set time (15 s Even/Odd, 45 s Over/Under) and
 // only then gives its verdict, so a contract that looks good for one tick and bad for the next does not get through.
 //
 //   EVEN/ODD    six digit rules (even-odd.ts). When every rule holds on a market it is a STRONG signal. When none does, the
 //               scan still answers with the BEST AVAILABLE board and its match percentage, with the rules it passed.
-//   OVER/UNDER  every contract on every market goes through the eleven layers in over-under.ts, including the losing-digit
-//               risk. A market whose losing digits are running hot is FLAGGED and is never offered. The verdict is the
+//   OVER/UNDER  every contract on every market goes through the layers in over-under.ts, including the edge-digit rule
+//               (0, 1, 8, 9; contracts that meet all of it are preferred) and the losing-digit risk. A market whose losing digits are running hot is FLAGGED and is never offered. The verdict is the
 //               contract with the best score that also stayed healthy across the whole assessment (StabilityTracker).
 //
 // The scan is LIVE: ticks that arrive during the assessment count, and the verdict is read from the final state.
 import { type FeedSnapshot, SixfoldFeed } from '../../sixfold/feed';
 import { type EvenOddCheck, type EvenOddRead, type Parity, readBothParities, EO_MIN_TICKS } from './even-odd';
 import { OU_MIN_TICKS, type OverUnderRead, type RiskLevel, scanOverUnder, type Layer, OU_CONTRACTS } from './over-under';
+import type { EdgeRead } from './edge-digits';
 import { type Bot93Note, type Bot93Row, type Bot93Snapshot, bot93Rows } from './bot93-support';
 
 export type OracleKind = 'EVEN/ODD' | 'OVER/UNDER';
@@ -24,7 +25,7 @@ export const ORACLE_KINDS: readonly OracleKind[] = ['EVEN/ODD', 'OVER/UNDER'];
 export const isEngineKind = (kind: string): kind is OracleKind => ORACLE_KINDS.includes(kind as OracleKind);
 
 /** How long each assessment runs before the verdict (ms). */
-export const ASSESS_MS: Record<OracleKind, number> = { 'EVEN/ODD': 15_000, 'OVER/UNDER': 18_000 };
+export const ASSESS_MS: Record<OracleKind, number> = { 'EVEN/ODD': 15_000, 'OVER/UNDER': 45_000 };
 
 /** The markets Oracle scans. */
 export const ORACLE_MARKETS: ReadonlyArray<readonly [string, string]> = [
@@ -61,6 +62,8 @@ export type OracleSignal = {
     rules: { passed: number; total: number } | null;
     /** Over/Under: how hot the losing digits are running. null for Even/Odd. */
     risk: RiskLevel | null;
+    /** Over/Under: digits 0, 1, 8 and 9 for this contract. */
+    edge?: EdgeRead;
     /** Over/Under: what Bot 93 Gate says about this market and contract (verdict, observer, entry pattern). null when it has nothing usable. */
     bot93?: Bot93Note | null;
 };
@@ -226,11 +229,13 @@ const overUnderSignal = (
     summary,
     rules: null,
     risk: r.risk.level,
+    edge: r.edge,
     bot93: r.bot93,
 });
 
 /**
- * The verdict of an Over/Under assessment. Among the contracts no hard layer objects to, the best blend of the final
+ * The verdict of an Over/Under assessment. Among the contracts no hard layer objects to, those that meet the whole
+ * edge-digit rule come first; then the best blend of the final
  * score (60%), how often the contract was STRONG during the assessment (25%) and how often it was clear (15%).
  * STRONG only when it is STRONG now and was STRONG in at least STEADY_SHARE of the assessment.
  */
@@ -241,7 +246,7 @@ export function pickOverUnder(reads: readonly OverUnderRead[], tracker: Stabilit
             const s = tracker.share(r);
             return { r, s, strength: round1(0.6 * r.score + 0.25 * s.strong * 100 + 0.15 * s.clear * 100) };
         })
-        .sort((a, b) => b.strength - a.strength);
+        .sort((a, b) => Number(b.r.edge.pass) - Number(a.r.edge.pass) || b.strength - a.strength);
     const top = ranked[0];
     if (!top) return null;
     const steady = top.r.tier === 'STRONG' && top.s.strong >= STEADY_SHARE;
@@ -316,7 +321,7 @@ export function scanOverUnderMarkets(
     const strong = live
         .filter(r => r.tier === 'STRONG')
         .map(r => overUnderSignal(r, 'STRONG', r.score, `${r.label}: every engine agrees`));
-    const best = live.filter(r => r.tier === 'BEST')[0];
+    const best = live.filter(r => r.tier === 'BEST').sort((a, b) => Number(b.edge.pass) - Number(a.edge.pass))[0];
     const top = reads[0];
     const near = live[0] ?? top;
     return {

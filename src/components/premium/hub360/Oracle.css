@@ -877,3 +877,13 @@ input:checked + .shub-toggle-track:before { transform: translateX(14px); }
 .or-entry-strict { display: flex; gap: 8px; align-items: flex-start; margin-top: 8px; font-size: 12px; color: var(--or-muted); }
 .or-entry-strict input { margin-top: 2px; }
 .or-block-body--off { opacity: 0.55; }
+
+/* Edge digits 0, 1, 8, 9 on the signal card */
+.or-edge { margin-top: 8px; }
+.or-edge-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.or-edge-grid li { display: grid; justify-items: center; gap: 2px; padding: 6px 2px; border: 1px solid var(--or-line); border-radius: 8px; color: var(--or-ink); }
+.or-edge-grid li b { font-size: 16px; }
+.or-edge-grid li span { font-size: 11px; font-weight: 700; }
+.or-edge-grid li small { font-size: 9px; color: var(--or-muted); }
+.or-edge-grid li.is-ok { border-color: var(--or-green); background: rgba(15, 212, 154, 0.12); }
+.or-edge-grid li.is-fail { background: var(--or-soft); }

@@ -1964,6 +1964,22 @@ const syncSignalToBot = (signal) => {
             {weakBoard && (
               <p className="or-note or-note--warn">Weak board: only {strongestSignal.rules.passed} of {strongestSignal.rules.total} rules hold. Trade it with care or scan again.</p>
             )}
+            {strongestSignal.edge && (
+              <div className="or-edge">
+                <span className="or-label">
+                  Digits 0 · 1 · 8 · 9 {strongestSignal.edge.pass ? '· rule met' : `· ${strongestSignal.edge.passed} of ${strongestSignal.edge.total} conditions`}
+                </span>
+                <ul className="or-edge-grid">
+                  {[...strongestSignal.edge.digits].sort((a, b) => a.digit - b.digit).map(d => (
+                    <li key={d.digit} className={d.shareOk && d.moveOk ? 'is-ok' : 'is-fail'}>
+                      <b>{d.digit}</b>
+                      <span>{d.pct.toFixed(1)}% {d.move === 'RISING' ? '▲' : d.move === 'FALLING' ? '▼' : '▬'}</span>
+                      <small>{d.role === 'CALM' ? 'calm side' : 'active side'}</small>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {flaggedMarkets.length > 0 && (
               <p className="or-note">
                 Flagged and skipped: {flaggedMarkets.slice(0, 3).map(m => m.name).join(', ')}
@@ -2055,7 +2071,7 @@ const syncSignalToBot = (signal) => {
               <span className="or-sub or-idle">
                 {isEvenOdd
                   ? 'Scan reads every market for about 15 seconds and gives the best Even/Odd board with its match percentage.'
-                  : 'Scan assesses every market for about 18 seconds, flags the ones whose losing digits are running hot, then gives one contract.'}
+                  : 'Scan watches every market for about 45 seconds, checks digits 0, 1, 8 and 9, flags the markets whose losing digits are running hot, then gives one contract.'}
               </span>
             )}
           </div>

@@ -12,6 +12,8 @@
 //                Viability       DBot-style simulated trades: TRAP / HOSTILE / VIABLE (sixfold/bot + viability)
 //   APEX INTEL   Regime          shift test + CUSUM + uniformity: STABLE / CHANGING / UNUSUAL / UNSTABLE (ai-intel/analysis)
 //   VANGUARD     Regime score    the 12-condition score of the Under 7 / Over 2 bot, for those two contracts (vanguard/bot-rules)
+//   OPERATOR     Edge digits     0 and 1 against 8 and 9: the losing pair calm (above 10.3%, not increasing), the winning pair
+//                                active (smaller share, increasing). A losing edge digit that is increasing is a hard veto (./edge-digits)
 //   ORACLE       Speed           how FAST the winning and the losing digits are rising or falling across 30/60/120/240 ticks (./speed)
 //   BOT 93 GATE  Support        the market verdict, what the contract's own observer has really paid, and Bot 93's entry pattern (./bot93-support)
 //   OVERLORD     Bars            green bar (most frequent digit) and red bar (least frequent) position, red never 1 / 8 (overlord-engine)
@@ -48,6 +50,7 @@ import { readContract } from '../../sentinel/pulse';
 import { readSpecialDigits } from '../../sentinel/special-digits';
 import { evaluateRules } from '../../vanguard/bot-rules';
 import { readSpeed, type SpeedRead, type Trend } from './speed';
+import { type EdgeRead, readEdgeDigits } from './edge-digits';
 import { type Bot93Note, type Bot93Row, readBot93Support } from './bot93-support';
 
 /** Contracts Oracle trades: Over 1-4 and Under 5-8. */
@@ -74,6 +77,7 @@ export type LayerKey =
     | 'vanguard'
     | 'bot93'
     | 'risk'
+    | 'edge'
     | 'speed'
     | 'bars';
 
@@ -125,6 +129,8 @@ export type OverUnderRead = {
     risk: LossRisk;
     /** How fast the winning and losing digits are rising or falling (./speed). */
     speed: SpeedRead;
+    /** The operator's rule for digits 0, 1, 8 and 9 (./edge-digits). */
+    edge: EdgeRead;
     layers: Layer[];
     /** What Bot 93 Gate says about this market and contract; null when Bot 93 has nothing usable (off, collecting, stale). */
     bot93: Bot93Note | null;
@@ -215,6 +221,20 @@ export function readOverUnder(
         score: speed.score,
         weight: 0.4,
         detail: `${speed.verdict.toLowerCase().replace('_', ' ')}: ${speed.detail}`,
+    });
+
+    // ---- Operator: the four edge digits. Never relaxed by TURNING_UP.
+    const edge = readEdgeDigits(digits, contract.side);
+    layers.push({
+        key: 'edge',
+        engine: 'Oracle',
+        label: contract.side === 'OVER' ? 'Digits 0, 1 calm and 8, 9 active' : 'Digits 8, 9 calm and 0, 1 active',
+        ok: edge.pass,
+        hard: edge.heating,
+        required: true,
+        score: edge.score,
+        weight: 0.3,
+        detail: edge.detail,
     });
 
     // ---- Overlord: where the green bar and the red bar sit, and the digit the red bar must never be
@@ -439,6 +459,7 @@ export function readOverUnder(
         label: contractLabel(contract),
         risk,
         speed,
+        edge,
         layers,
         bot93: bot93 ? bot93.note : null,
         score,
