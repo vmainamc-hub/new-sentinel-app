@@ -108,4 +108,25 @@ describe('Oracle auto mode on the page', () => {
         await tick(10_000);
         expect(start).toHaveBeenCalledTimes(3);
     });
+
+    it('trades a signal at the typed barrier or above, skips one below it, and locks the box while Auto is on', async () => {
+        render(<Oracle />);
+        await tick();
+        const box = screen.getByLabelText('Minimum signal strength percent') as HTMLInputElement;
+        expect(box.value).toBe('44'); // the default until the user types their own
+        fireEvent.change(box, { target: { value: '40' } });
+        expect(window.localStorage.getItem('oracle_auto_min_strength')).toBe('40');
+        fireEvent.click(screen.getByLabelText('Auto mode'));
+        expect(box.disabled).toBe(true);
+        await act(async () => socket.reply({ msg_type: 'authorize' }));
+
+        await signal(39); // under the barrier: skipped, no trade, no entry-digit request
+        expect(screen.getByText(/Auto needs 40% or more/)).toBeTruthy();
+        expect(socket.sent.find((m: any) => m.ticks_history)).toBeUndefined();
+        await tick(3100);
+
+        await signal(40); // exactly the barrier counts
+        expect(screen.getByText(/Auto mode · trading/)).toBeTruthy();
+        expect(socket.sent.find((m: any) => m.ticks_history)).toBeTruthy();
+    });
 });

@@ -19,7 +19,7 @@ import {
   nextTrade, normalizeVh, tradeWins, vhAfterReal, vhAfterVirtual,
 } from './oracle/trade-plan';
 
-import { AUTO_MIN_STRENGTH, AUTO_RESCAN_MS, addTrade, cycleEnd, freshCycle, qualifies } from './oracle/auto-mode';
+import { AUTO_MIN_STRENGTH, AUTO_RESCAN_MS, addTrade, cycleEnd, freshCycle, parseMinStrength, qualifies } from './oracle/auto-mode';
 import { SPLIT_DEFAULTS, freshSplit, normalizeSplit, splitAfterTrade, splitStake } from './oracle/split-martingale';
 
 // One place that moves the stake after a real trade closes: the split martingale (default) or the classic multiplier.
@@ -181,6 +181,15 @@ const Oracle = () => {
   const [autoMode, setAutoModeState] = useState(false);
   const autoRef = useRef(false);
   const setAutoMode = useCallback((on) => { autoRef.current = on; setAutoModeState(on); }, []);
+  // The barrier: Auto trades a signal of this strength (%) or more. Typed by the user, kept in the browser, 44 until they change it.
+  const [autoMinText, setAutoMinTextState] = useState(() => {
+    try { return window.localStorage.getItem('oracle_auto_min_strength') ?? String(AUTO_MIN_STRENGTH); } catch { return String(AUTO_MIN_STRENGTH); }
+  });
+  const setAutoMinText = (text) => {
+    setAutoMinTextState(text);
+    try { window.localStorage.setItem('oracle_auto_min_strength', text); } catch { /* storage unavailable */ }
+  };
+  const autoMin = parseMinStrength(autoMinText);
   const [recoveryProfit, setRecoveryProfit] = useState('0.50');
   const recoveryProfitRef = useRef(recoveryProfit);
   recoveryProfitRef.current = recoveryProfit;
@@ -1942,21 +1951,21 @@ const syncSignalToBot = (signal) => {
   useEffect(() => {
     if (!autoMode || isRunning || analysisStarted) return undefined;
     const signal = strongestSignal;
-    if (signal && signal !== autoUsedSignalRef.current && qualifies(signal.deviation)) {
+    if (signal && signal !== autoUsedSignalRef.current && qualifies(signal.deviation, autoMin)) {
       autoUsedSignalRef.current = signal;
       setAutoNote('');
       autoActionsRef.current.run();
       return undefined;
     }
     if (signal && signal !== autoUsedSignalRef.current) {
-      setAutoNote(`Skipped a ${Number(signal.deviation).toFixed(0)}% signal: Auto needs ${AUTO_MIN_STRENGTH}% or more.`);
+      setAutoNote(`Skipped a ${Number(signal.deviation).toFixed(1)}% signal: Auto needs ${autoMin}% or more.`);
     }
     const timer = window.setTimeout(() => {
       if (!autoRef.current || isRunningRef.current) return;
       if (activeContractsRef.current.size === 0) autoActionsRef.current.startScan();
     }, AUTO_RESCAN_MS);
     return () => window.clearTimeout(timer);
-  }, [autoMode, isRunning, analysisStarted, strongestSignal, scanEmpty]);
+  }, [autoMode, isRunning, analysisStarted, strongestSignal, scanEmpty, autoMin]);
 
   // The scan's own measured deviation, not a win probability (digit contracts have no 80%+ "confidence").
   const signalConfidence = strongestSignal
@@ -2054,10 +2063,29 @@ const syncSignalToBot = (signal) => {
             <div className="or-block-body">
               <strong className="or-block-title">Auto mode{autoMode ? (isRunning ? ' · trading' : ' · scouting') : ''}</strong>
               <span className="or-block-hint">
-                Finds a market of {AUTO_MIN_STRENGTH}% or more, waits for the entry digit and trades by itself. It stops at the target, the stop loss,
+                Finds a market of {autoMin}% or more, waits for the entry digit and trades by itself. It stops at the target, the stop loss,
                 or once a loss is recovered, then scouts again until you switch it off.
               </span>
               <div className="or-block-fields">
+                <label>
+                  Minimum signal strength (%)
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    max="100"
+                    step="1"
+                    aria-label="Minimum signal strength percent"
+                    value={autoMinText}
+                    onChange={(e) => setAutoMinText(e.target.value)}
+                    disabled={autoMode}
+                  />
+                  <span className="or-block-hint">
+                    {autoMode
+                      ? 'Locked while Auto is on: switch Auto off to change it.'
+                      : `A signal of ${autoMin}% or more is traded. Lower it to get more trades, raise it to be pickier. Blank means ${AUTO_MIN_STRENGTH}.`}
+                  </span>
+                </label>
                 <label>
                   Profit on top after recovery
                   <input type="number" min="0" step="0.1" value={recoveryProfit} onChange={(e) => setRecoveryProfit(e.target.value)} />
