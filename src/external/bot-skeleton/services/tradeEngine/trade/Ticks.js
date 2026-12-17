@@ -53,6 +53,7 @@ export default Engine =>
                 const cached = ticksService.ticks.get(symbol);
                 if (!cached || !cached.length) {
                     ticksService.ticks_history_promise = null;
+                    ticksService.tick_requests?.delete(symbol);
                     await ticksService.request({ symbol });
                 }
             }
