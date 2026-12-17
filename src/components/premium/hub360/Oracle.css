@@ -863,6 +863,10 @@ input:checked + .shub-toggle-track:before { transform: translateX(14px); }
     border-style: dashed;
     opacity: 0.7;
 }
+.or-entry-cell.is-excluded {
+    opacity: 0.35;
+    filter: grayscale(1);
+}
 .or-entry-cell.is-pick {
     border-color: var(--or-blue);
     box-shadow: 0 0 0 2px var(--or-blue);

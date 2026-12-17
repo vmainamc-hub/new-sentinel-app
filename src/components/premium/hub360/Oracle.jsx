@@ -570,6 +570,7 @@ const Oracle = () => {
       trade: () => requestProposalRef.current?.({ skipDelay: true, entryHit: true }),
       setPanel: setEntryPanel,
       now: () => Date.now(),
+      parityEntry: true, // Oracle's rule: an Over signal enters on an EVEN digit, an Under signal on an ODD digit
     });
   }
 
@@ -2303,7 +2304,7 @@ const syncSignalToBot = (signal) => {
           <div className={`or-card or-entry-lab is-${entryPanel.phase}`}>
             <div className="or-entry-head">
               <span className="or-entry-title">🎯 ENTRY DIGIT LAB</span>
-              <span className="or-entry-sub">{entryPanel.marketName} · {entryPanel.label}</span>
+              <span className="or-entry-sub">{entryPanel.marketName} · {entryPanel.label}{entryPanel.parity ? ` · ${entryPanel.parity} entry digits only` : ''}</span>
             </div>
             <div className="or-entry-now">{entryPanel.headline}</div>
             {entryPanel.view && (
@@ -2312,8 +2313,8 @@ const syncSignalToBot = (signal) => {
                   {entryPanel.view.rows.map(r => (
                     <div
                       key={r.digit}
-                      className={`or-entry-cell is-${r.state}${entryPanel.entry && entryPanel.entry.digit === r.digit ? ' is-pick' : ''}`}
-                      title={`Entered right after a ${r.digit}: won ${Math.round(r.rate * 100)}% of ${r.n} (fair ${Math.round(entryPanel.view.fair * 100)}%), z ${r.z.toFixed(1)}, ${r.state}`}
+                      className={`or-entry-cell is-${r.state}${r.excluded ? ' is-excluded' : ''}${entryPanel.entry && entryPanel.entry.digit === r.digit ? ' is-pick' : ''}`}
+                      title={`${r.excluded ? `Not used as the entry digit (${entryPanel.parity} entry digits only). ` : ''}Entered right after a ${r.digit}: won ${Math.round(r.rate * 100)}% of ${r.n} (fair ${Math.round(entryPanel.view.fair * 100)}%), z ${r.z.toFixed(1)}, ${r.state}`}
                     >
                       <b>{r.digit}</b>
                       <span>{r.n ? `${Math.round(r.rate * 100)}%` : '-'}</span>

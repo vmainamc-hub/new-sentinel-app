@@ -167,3 +167,58 @@ describe('entryHeadline', () => {
         expect(entryHeadline('waiting', e({ strength: 'weak' }), 'Under 6', 300)).toContain('not an edge');
     });
 });
+
+describe("Oracle's entry rule: Over enters on even digits, Under on odd digits", () => {
+    const evens = [0, 2, 4, 6, 8];
+    const odds = [1, 3, 5, 7, 9];
+
+    test('the rule only exists when asked for, and only for Over / Under', () => {
+        expect(overlordSpec('OVER', 4)?.entryDigits).toBeUndefined();
+        expect(overlordSpec('OVER', 4, true)?.entryDigits).toEqual(evens);
+        expect(overlordSpec('UNDER', 5, true)?.entryDigits).toEqual(odds);
+        expect(overlordSpec('EVEN', 0, true)?.entryDigits).toBeUndefined();
+        expect(overlordSpec('ODD', 0, true)?.entryDigits).toBeUndefined();
+    });
+
+    test('whatever digit the lab prefers, an Over signal gets an even one and an Under signal an odd one', () => {
+        // A habit on every digit in turn: the lab's own favourite moves around, the rule must not. (A habit on 5 itself turns the
+        // history into a run of 5s, so no other digit has any entries to read: that is not a market, so it is left out.)
+        for (let rule = 0; rule <= 9; rule += 1) {
+            if (rule === 5) continue;
+            const over = new OverlordEntryLab({}, { parityEntry: true });
+            const under = new OverlordEntryLab({}, { parityEntry: true });
+            expect(over.load('A', history(2000, 7, rule))).toBe(true);
+            expect(under.load('A', history(2000, 7, rule))).toBe(true);
+            const o = over.entry('A', 'OVER', 4, 1, false);
+            const u = under.entry('A', 'UNDER', 5, 1, false);
+            expect(o && o.digit % 2 === 0).toBe(true);
+            expect(u && u.digit % 2 === 1).toBe(true);
+        }
+    });
+
+    test('without the rule nothing changes: the lab may still pick any digit', () => {
+        const picks = new Set<number>();
+        for (let rule = 0; rule <= 9; rule += 1) {
+            const lab = new OverlordEntryLab();
+            lab.load('A', history(2000, 7, rule));
+            const e = lab.entry('A', 'OVER', 4, 1, false);
+            if (e) picks.add(e.digit);
+        }
+        expect([...picks].some(d => d % 2 === 1)).toBe(true);
+    });
+
+    test('Even and Odd contracts are not bound by it', () => {
+        const lab = new OverlordEntryLab({}, { parityEntry: true });
+        lab.load('A', history(2000, 7, 3));
+        const view = lab.view('A', 'EVEN', 0, 1);
+        expect(view?.rows.some(r => r.excluded)).toBe(false);
+    });
+
+    test('the page sees the barred digits, flagged, and they are never the one in use', () => {
+        const lab = new OverlordEntryLab({}, { parityEntry: true });
+        lab.load('A', history(2000, 7, 3));
+        const view = lab.view('A', 'OVER', 4, 1);
+        expect(view?.rows.filter(r => r.excluded).map(r => r.digit)).toEqual(odds);
+        expect(view?.current === null || (view?.current ?? 1) % 2 === 0).toBe(true);
+    });
+});

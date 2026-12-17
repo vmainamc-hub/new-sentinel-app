@@ -12,7 +12,7 @@
 // The market's live ticks come over the page's trading socket. When nothing else already streams that market, the history request
 // also subscribes to it, and the subscription is recorded in the page's tick-stream book (`subs`) so a paper trade does not subscribe twice.
 import { digitOfQuote } from '../hub360/oracle/trade-plan';
-import { entryGate, entryHeadline, type EntryPhase, isEntrySide, type LabView, type OverlordEntry, OverlordEntryLab, overlordSpec } from './entry-digit';
+import { entryGate, entryHeadline, type EntryPhase, isEntrySide, type LabView, type OverlordEntry, OverlordEntryLab, overlordSpec, parityEntryDigits } from './entry-digit';
 
 /** Ticks of history the lab reads when a wait starts. */
 export const ENTRY_HISTORY_TICKS = 2200;
@@ -47,6 +47,8 @@ export type EntryPanel = {
     minTicks: number;
     view: LabView | null;
     headline: string;
+    /** Oracle's rule when it applies to this contract: Over enters on even digits only, Under on odd digits only. */
+    parity: 'even' | 'odd' | null;
 };
 
 type PanelSetter = (next: EntryPanel | null | ((prev: EntryPanel | null) => EntryPanel | null)) => void;
@@ -71,6 +73,8 @@ export type EntryRunnerIo = {
     trade: () => void;
     setPanel: PanelSetter;
     now: () => number;
+    /** Oracle only: Over signals enter on EVEN digits, Under signals on ODD digits. Off (Overlord, others) when absent. */
+    parityEntry?: boolean;
 };
 
 type Target = { symbol: string; side: string; barrier: number; duration: number };
@@ -79,8 +83,9 @@ type Used = Target & { digit: number };
 type Feed = { ws: SocketLike; symbol: string; loaded: boolean; unusable: boolean; lastEpoch: number; subscribedByMe: boolean };
 
 export const createEntryRunner = (io: EntryRunnerIo) => {
-    const runLab = new OverlordEntryLab(); // read by Run: fresh history on every wait, then every live tick
-    const scanLab = new OverlordEntryLab(); // read by a scan for its signal, never disturbs a running one
+    const parityEntry = io.parityEntry === true;
+    const runLab = new OverlordEntryLab({}, { parityEntry }); // read by Run: fresh history on every wait, then every live tick
+    const scanLab = new OverlordEntryLab({}, { parityEntry }); // read by a scan for its signal, never disturbs a running one
     let feed: Feed | null = null;
     let armed: Armed | null = null;
     let used: Used | null = null;
@@ -103,6 +108,7 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
             minTicks: lab.minTicks,
             view: lab.view(t.symbol, t.side, t.barrier, t.duration),
             headline: entryHeadline(phase, entry, label, lab.minTicks),
+            parity: parityEntry && parityEntryDigits(t.side) ? (t.side === 'OVER' ? 'even' : 'odd') : null,
         };
     };
 

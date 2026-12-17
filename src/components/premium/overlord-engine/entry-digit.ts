@@ -23,8 +23,22 @@ export const isEntrySide = (side: unknown): side is EntrySide => side === 'OVER'
 
 const DIGITS = Array.from({ length: 10 }, (_, d) => d);
 
+/**
+ * Oracle's entry rule: an Over signal enters on an EVEN digit, an Under signal on an ODD digit, whatever the lab would otherwise
+ * prefer. Even / Odd contracts have no such rule.
+ */
+export const parityEntryDigits = (side: string): readonly number[] | undefined =>
+    side === 'OVER' ? DIGITS.filter(d => d % 2 === 0) : side === 'UNDER' ? DIGITS.filter(d => d % 2 === 1) : undefined;
+
 /** The contract the way the lab reads it. Undefined for a contract that has no digit entry (a barrier Deriv does not sell, Rise / Fall, ...). */
-export const overlordSpec = (side: string, barrier: number): LabSpec | undefined => {
+export const overlordSpec = (side: string, barrier: number, parityEntry = false): LabSpec | undefined => {
+    const spec = baseSpec(side, barrier);
+    if (!spec || !parityEntry) return spec;
+    const entryDigits = parityEntryDigits(side);
+    return entryDigits ? { ...spec, entryDigits } : spec;
+};
+
+const baseSpec = (side: string, barrier: number): LabSpec | undefined => {
     if (side === 'EVEN' || side === 'ODD') {
         const winners = DIGITS.filter(d => (side === 'EVEN' ? d % 2 === 0 : d % 2 === 1));
         return { label: side === 'EVEN' ? 'Even' : 'Odd', winners, fair: 0.5 };
@@ -41,7 +55,10 @@ export const overlordSpec = (side: string, barrier: number): LabSpec | undefined
     return undefined;
 };
 
-const resolve: SpecResolver = c => overlordSpec(c.side, c.param);
+const resolverFor =
+    (parityEntry: boolean): SpecResolver =>
+    c =>
+        overlordSpec(c.side, c.param, parityEntry);
 
 /** True when `digits` is a usable history: only whole digits 0-9. */
 const cleanDigits = (digits: readonly number[]): boolean => digits.length > 0 && digits.every(d => Number.isInteger(d) && d >= 0 && d <= 9);
@@ -65,9 +82,12 @@ export type OverlordEntry = {
 
 export class OverlordEntryLab {
     private readonly lab: EntryDigitLab;
+    private readonly parityEntry: boolean;
 
-    constructor(params: Partial<LabParams> = {}) {
-        this.lab = new EntryDigitLab(params, resolve);
+    /** `parityEntry` (Oracle): Over signals enter on even digits only, Under signals on odd digits only. */
+    constructor(params: Partial<LabParams> = {}, options: { parityEntry?: boolean } = {}) {
+        this.parityEntry = options.parityEntry === true;
+        this.lab = new EntryDigitLab(params, resolverFor(this.parityEntry));
     }
 
     get minTicks(): number {
@@ -100,7 +120,7 @@ export class OverlordEntryLab {
      */
     entry(market: string, side: string, barrier: number, duration: number, strict: boolean): OverlordEntry | null {
         try {
-            const spec = overlordSpec(side, barrier);
+            const spec = overlordSpec(side, barrier, this.parityEntry);
             const c = spec ? this.lab.choose(market, { side, param: barrier }, duration) : null;
             if (!spec || !c) return null;
             return {
@@ -120,7 +140,7 @@ export class OverlordEntryLab {
     /** All ten digits of the contract (for the page). */
     view(market: string, side: string, barrier: number, duration: number): LabView | null {
         try {
-            return overlordSpec(side, barrier) ? this.lab.view(market, { side, param: barrier }, duration) : null;
+            return overlordSpec(side, barrier, this.parityEntry) ? this.lab.view(market, { side, param: barrier }, duration) : null;
         } catch {
             return null;
         }
@@ -129,7 +149,7 @@ export class OverlordEntryLab {
     /** A trade entered on `digit` settled. Returns a log line when the lab benched the digit for losing, else null. */
     record(market: string, side: string, barrier: number, duration: number, digit: number, won: boolean): string | null {
         try {
-            return overlordSpec(side, barrier) ? this.lab.record(market, { side, param: barrier }, duration, digit, won) : null;
+            return overlordSpec(side, barrier, this.parityEntry) ? this.lab.record(market, { side, param: barrier }, duration, digit, won) : null;
         } catch {
             return null;
         }

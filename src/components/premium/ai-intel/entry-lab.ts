@@ -77,6 +77,8 @@ export type DigitRead = {
     state: DigitState;
     /** The digit the lab is using now. */
     current: boolean;
+    /** True when the contract's entry rule bars this digit as an entry (it is shown, never picked). Absent when all ten may be used. */
+    excluded?: boolean;
 };
 
 export type LabView = {
@@ -142,7 +144,10 @@ export const readOutcomes = (
 };
 
 /** What the lab needs to know about a contract: its name, the digits that win it, and the fair win rate. */
-export type LabSpec = Pick<ScanSpec, 'label' | 'winners' | 'fair'>;
+export type LabSpec = Pick<ScanSpec, 'label' | 'winners' | 'fair'> & {
+    /** When set, only these digits may be the entry digit (the other digits are still read, never picked). Unset: all ten. */
+    entryDigits?: readonly number[];
+};
 /** Turns a contract into its spec. Apex Intel's own resolver reads the six Over / Under contracts; Overlord passes a wider one. */
 export type SpecResolver = (contract: { side: string; param: number }) => LabSpec | undefined;
 
@@ -295,7 +300,8 @@ export class EntryDigitLab {
         const c = this.combo(m, spec, clamp(Math.round(duration) || 1, 1, 10));
         if (c.cache && c.cache.version === m.version) return c.cache.value;
         const p = this.params;
-        const reads = this.readAll(m, c);
+        const allowed = spec.entryDigits;
+        const reads = this.readAll(m, c).filter(r => !allowed || allowed.includes(r.digit));
         const usable = reads.filter(r => r.state === 'confirmed' || r.state === 'leading');
         let pick: DigitRead | null;
         if (usable.length > 0) {
@@ -354,7 +360,9 @@ export class EntryDigitLab {
             label: spec.label,
             fair: spec.fair,
             ticks: m.tick,
-            rows: this.readAll(m, c),
+            rows: this.readAll(m, c).map(r =>
+                spec.entryDigits && !spec.entryDigits.includes(r.digit) ? { ...r, excluded: true } : r
+            ),
             current: c.incumbent,
             heldTicks: c.incumbent === null ? 0 : m.tick - c.since,
             switches: c.switches,
