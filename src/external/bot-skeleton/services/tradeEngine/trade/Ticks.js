@@ -9,20 +9,30 @@ import { getDirection, getLastDigit } from '../utils/helpers';
 import { expectPositiveInteger } from '../utils/sanitize';
 import * as constants from './state/constants';
 
-let tickListenerKey;
-
 export default Engine =>
     class Ticks extends Engine {
         async watchTicks(symbol) {
             if (symbol && this.symbol !== symbol) {
+                const previous_symbol = this.symbol;
+                // Keep the listener key on this engine instance; a module-global key lets separate bots detach
+                // one another's listeners when they switch markets.
+                const previous_key = this.tickListenerKey;
                 this.symbol = symbol;
                 const { ticksService } = this.$scope;
 
-                await ticksService.stopMonitor({
-                    symbol,
-                    key: tickListenerKey,
-                });
+                // Detach only this engine's listener from the market it is leaving. Keep the stream and cached
+                // ticks alive so switching back does not hit AlreadySubscribed with an empty local cache.
+                if (
+                    previous_symbol &&
+                    previous_key &&
+                    ticksService.tickListeners.hasIn([previous_symbol, previous_key])
+                ) {
+                    ticksService.tickListeners = ticksService.tickListeners.deleteIn([previous_symbol, previous_key]);
+                }
+
                 const callback = ticks => {
+                    // A delayed tick from a market we have left must never drive the bot's current market.
+                    if (this.symbol !== symbol || !ticks?.length) return;
                     if (this.is_proposal_subscription_required) {
                         this.checkProposalReady();
                     }
@@ -32,7 +42,19 @@ export default Engine =>
                 };
 
                 const key = await ticksService.monitor({ symbol, callback });
-                tickListenerKey = key;
+                if (this.symbol !== symbol) {
+                    // A newer market switch completed while this subscription was opening.
+                    ticksService.tickListeners = ticksService.tickListeners.deleteIn([symbol, key]);
+                    return;
+                }
+                this.tickListenerKey = key;
+
+                // If the stream could not populate its cache, retry its history request once.
+                const cached = ticksService.ticks.get(symbol);
+                if (!cached || !cached.length) {
+                    ticksService.ticks_history_promise = null;
+                    await ticksService.request({ symbol });
+                }
             }
         }
 
