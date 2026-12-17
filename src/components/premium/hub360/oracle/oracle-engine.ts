@@ -253,7 +253,12 @@ export function pickOverUnder(reads: readonly OverUnderRead[], tracker: Stabilit
             const s = tracker.share(r);
             return { r, s, strength: round1(0.6 * r.score + 0.25 * s.strong * 100 + 0.15 * s.clear * 100) };
         })
-        .sort((a, b) => Number(b.r.edge.pass) - Number(a.r.edge.pass) || b.strength - a.strength);
+        .sort(
+            (a, b) =>
+                Number(!!b.r.keyDigits?.preferred) - Number(!!a.r.keyDigits?.preferred) ||
+                Number(b.r.edge.pass) - Number(a.r.edge.pass) ||
+                b.strength - a.strength
+        );
     const top = ranked[0];
     if (!top) return null;
     const steady = top.r.tier === 'STRONG' && top.s.strong >= STEADY_SHARE;
@@ -328,7 +333,13 @@ export function scanOverUnderMarkets(
     const strong = live
         .filter(r => r.tier === 'STRONG')
         .map(r => overUnderSignal(r, 'STRONG', r.score, `${r.label}: every engine agrees`));
-    const best = live.filter(r => r.tier === 'BEST').sort((a, b) => Number(b.edge.pass) - Number(a.edge.pass))[0];
+    const best = live
+        .filter(r => r.tier === 'BEST')
+        .sort(
+            (a, b) =>
+                Number(!!b.keyDigits?.preferred) - Number(!!a.keyDigits?.preferred) ||
+                Number(b.edge.pass) - Number(a.edge.pass)
+        )[0];
     const top = reads[0];
     const near = live[0] ?? top;
     return {

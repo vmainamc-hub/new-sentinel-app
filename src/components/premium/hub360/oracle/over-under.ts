@@ -54,13 +54,14 @@ import { readSpecialDigits } from '../../sentinel/special-digits';
 import { evaluateRules } from '../../vanguard/bot-rules';
 import { readSpeed, type SpeedRead, type Trend } from './speed';
 import { type EdgeRead, readEdgeDigits } from './edge-digits';
+import { type KeyDigitsRead, readKeyDigits } from './key-digits';
 import { type BarrierRead, type PsychologyRead, readBarrier, readPsychology } from './digit-psychology';
 import { type Bot93Note, type Bot93Row, readBot93Support } from './bot93-support';
 
-/** Contracts Oracle trades: Over 1-4 and Under 5-8. */
+/** The only contracts Oracle trades. */
 export const OU_CONTRACTS: readonly Contract[] = [
-    ...[1, 2, 3, 4].map(param => ({ side: 'OVER' as const, param })),
-    ...[5, 6, 7, 8].map(param => ({ side: 'UNDER' as const, param })),
+    { side: 'OVER', param: 2 },
+    { side: 'UNDER', param: 7 },
 ];
 
 /** Pulse's own minimum; with fewer ticks no layer can be read. */
@@ -83,6 +84,7 @@ export type LayerKey =
     | 'risk'
     | 'edge'
     | 'barrier'
+    | 'keydigits'
     | 'psychology'
     | 'speed'
     | 'bars';
@@ -137,6 +139,8 @@ export type OverUnderRead = {
     speed: SpeedRead;
     /** The operator's rule for digits 0, 1, 8 and 9 (./edge-digits). */
     edge: EdgeRead;
+    /** Over 2 / Under 7: the operator's floor, riser and bonus digits (./key-digits). null for other contracts. */
+    keyDigits: KeyDigitsRead | null;
     /** The contract's barrier digit: at least 10% and not increasing (./digit-psychology). */
     barrierRead: BarrierRead;
     /** Which side has the low, rising digits (./digit-psychology). */
@@ -246,6 +250,28 @@ export function readOverUnder(
         weight: 0.3,
         detail: edge.detail,
     });
+
+    // ---- Operator: floor and riser digits of Over 2 / Under 7. Hard, and never relaxed by TURNING_UP.
+    const keyDigits =
+        (contract.side === 'OVER' && contract.param === 2) || (contract.side === 'UNDER' && contract.param === 7)
+            ? readKeyDigits(digits, contract.side)
+            : null;
+    if (keyDigits) {
+        layers.push({
+            key: 'keydigits',
+            engine: 'Oracle',
+            label:
+                contract.side === 'OVER'
+                    ? 'Digit 0 at least 10.3% and not increasing, digit 8 increasing'
+                    : 'Digit 9 at least 10.3% and not increasing, digit 1 increasing',
+            ok: keyDigits.pass,
+            hard: !keyDigits.pass,
+            required: true,
+            score: keyDigits.score,
+            weight: 0.2,
+            detail: keyDigits.detail,
+        });
+    }
 
     // ---- Operator: the barrier digit. Never relaxed by TURNING_UP.
     const barrier = readBarrier(digits, contract);
@@ -498,6 +524,7 @@ export function readOverUnder(
         risk,
         speed,
         edge,
+        keyDigits,
         barrierRead: barrier,
         psychology,
         layers,
@@ -525,6 +552,11 @@ export function scanOverUnder(
             if (read) out.push(read);
         }
     }
-    return out.sort((a, b) => Number(b.tier === 'STRONG') - Number(a.tier === 'STRONG') || b.score - a.score);
+    return out.sort(
+        (a, b) =>
+            Number(b.tier === 'STRONG') - Number(a.tier === 'STRONG') ||
+            Number(!!b.keyDigits?.preferred) - Number(!!a.keyDigits?.preferred) ||
+            b.score - a.score
+    );
 }
 

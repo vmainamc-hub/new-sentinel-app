@@ -18,15 +18,14 @@ export type { VhConfig, VhMode, VhState };
 export type OracleTradeType = 'EVEN' | 'ODD' | 'OVER' | 'UNDER';
 
 /** Recovery contracts offered after a loss (Over/Under tab). */
-export const RECOVERY_TYPES: readonly OracleTradeType[] = ['OVER', 'UNDER', 'EVEN', 'ODD'];
+export const RECOVERY_TYPES: readonly OracleTradeType[] = ['OVER', 'UNDER'];
 
 export const needsBarrier = (type: string): boolean => type === 'OVER' || type === 'UNDER';
 
-/** The digits a barrier may take: Over 0-8, Under 1-9. */
-export const barrierRange = (type: string): [number, number] => (type === 'OVER' ? [0, 8] : [1, 9]);
+/** Oracle trades Over 2 and Under 7 only, so each side has exactly one barrier. */
+export const barrierRange = (type: string): [number, number] => (type === 'UNDER' ? [7, 7] : [2, 2]);
 
-/** Sentinel's recovery barriers: Over 3, Under 6. */
-export const defaultRecoveryBarrier = (type: string): number => (type === 'UNDER' ? 6 : 3);
+export const defaultRecoveryBarrier = (type: string): number => (type === 'UNDER' ? 7 : 2);
 
 export const clampBarrier = (type: string, value: unknown, fallback?: number): number => {
     const [lo, hi] = barrierRange(type);
