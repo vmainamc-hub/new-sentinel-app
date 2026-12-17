@@ -48,6 +48,9 @@ export default class TicksService {
         this.ohlcListeners = new Map();
         this.subscriptions = new Map();
         this.ticks_history_promise = null;
+        // One history request (and so one subscription) per market, kept while its stream is wanted. A bot that switches
+        // between markets must not subscribe to the same one again.
+        this.tick_requests = new globalThis.Map();
         this.active_symbols_promise = null;
         this.candles_promise = null;
 
@@ -141,6 +144,7 @@ export default class TicksService {
         const tickListener = this.tickListeners.get(symbol);
 
         if (tickListener && !tickListener.size) {
+            this.tick_requests.delete(symbol);
             this.tickListeners = this.tickListeners.delete(symbol);
             this.ticks = this.ticks.delete(symbol);
             needToUnsubscribe = true;
@@ -229,15 +233,22 @@ export default class TicksService {
         const stringified_options = JSON.stringify(options);
 
         if (style === 'ticks') {
-            // Check if we already have a promise for these exact options
-            if (!this.ticks_history_promise || this.ticks_history_promise.stringified_options !== stringified_options) {
-                this.ticks_history_promise = {
-                    promise: this.requestPipSizes().then(() => this.requestTicks(options)),
-                    stringified_options,
-                };
+            const { symbol } = options;
+            let request = this.tick_requests.get(symbol);
+            if (!request) {
+                request = { stringified_options };
+                request.promise = this.requestPipSizes()
+                    .then(() => this.requestTicks(options))
+                    .catch(error => {
+                        // a failed request is not kept, so the next call asks again
+                        if (this.tick_requests.get(symbol) === request) this.tick_requests.delete(symbol);
+                        throw error;
+                    });
+                this.tick_requests.set(symbol, request);
             }
+            this.ticks_history_promise = request;
 
-            return this.ticks_history_promise.promise;
+            return request.promise;
         }
 
         if (style === 'candles') {
@@ -267,7 +278,16 @@ export default class TicksService {
         };
         return new Promise((resolve, reject) => {
             if (!api_base.api) resolve([]);
-            doUntilDone(() => api_base.api.send(request_object), ['AlreadySubscribed'], api_base)
+            const send = request => doUntilDone(() => api_base.api.send(request), [], api_base);
+            send(request_object)
+                .catch(error => {
+                    if (error?.error?.code !== 'AlreadySubscribed') throw error;
+                    // The stream is already open: retrying the subscribe can never succeed. Take the history alone; the
+                    // open stream keeps feeding it.
+                    const history_only = { ...request_object };
+                    delete history_only.subscribe;
+                    return send(history_only);
+                })
                 .then(r => {
                     if (style === 'ticks') {
                         const ticks = historyToTicks(r.history);
@@ -283,18 +303,6 @@ export default class TicksService {
                     }
                 })
                 .catch(error => {
-                    // Handle AlreadySubscribed errors gracefully - they're not fatal
-                    if (error?.error?.code === 'AlreadySubscribed') {
-                        // For AlreadySubscribed errors, we can still resolve with existing data
-                        if (style === 'ticks' && this.ticks.has(symbol)) {
-                            resolve(this.ticks.get(symbol));
-                        } else if (style === 'candles' && this.candles.hasIn([symbol, Number(granularity)])) {
-                            resolve(this.candles.getIn([symbol, Number(granularity)]));
-                        } else {
-                            resolve([]);
-                        }
-                        return;
-                    }
                     // Don't clear auth data for InvalidSymbol errors as it causes unwanted logouts
                     // InvalidSymbol errors can occur for various reasons and don't necessarily mean the user is unauthorized
                     reject(error);
@@ -356,6 +364,7 @@ export default class TicksService {
                 })
                 .catch(reject);
             this.ticks_history_promise = null;
+            this.tick_requests.clear();
         });
     }
 }
