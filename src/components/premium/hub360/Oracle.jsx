@@ -47,7 +47,10 @@ const applyMartingale = (r, profit, log) => {
 import { FaPlay, FaStop } from "react-icons/fa";
 
 const TRADE_TYPE_TABS = [
-  { id: 'OVER/UNDER', label: 'Over 2 / Under 7' },
+  { id: 'EVEN/ODD', label: 'Even / Odd' },
+  { id: 'OVER/UNDER', label: 'Over / Under' },
+  { id: 'RISE/FALL', label: 'Rise / Fall' },
+  { id: 'DIFFERS', label: 'Differs' },
 ];
 
 
@@ -106,7 +109,7 @@ const Oracle = () => {
   const store = useStore();
   const { transactions, journal, summary_card, run_panel, client } = store || {};
 
-  const [tradeType, setTradeType] = useState('OVER/UNDER');
+  const [tradeType, setTradeType] = useState('EVEN/ODD');
   const [analysisStarted, setAnalysisStarted] = useState(false);
   const [currentScanSymbol, setCurrentScanSymbol] = useState('');
   const [topScanResult, setTopScanResult] = useState(null);
@@ -152,7 +155,7 @@ const Oracle = () => {
   // Recovery contract after a loss (Over/Under) and Sentinel's Virtual Hook (Even/Odd, Over/Under)
   const [useRecovery, setUseRecovery] = useState(false);
   const [recoveryType, setRecoveryType] = useState("OVER");
-  const [recoveryBarrier, setRecoveryBarrier] = useState("2");
+  const [recoveryBarrier, setRecoveryBarrier] = useState("3");
   const [useVirtualHook, setUseVirtualHook] = useState(false);
 
   // Entry digit lab (the same one Overlord has): every digit signal comes with an entry digit, and Run waits for it ONCE,
@@ -231,7 +234,7 @@ const Oracle = () => {
   const payoutRatioRef = useRef(0);
   const martingaleRefs = useRef({useMartingale:useMartingaleRef,mode:martingaleModeRef,multiplier:martingaleMultiplierRef,slices:splitSlicesRef,maxMult:splitMaxMultRef,maxLosses:splitMaxLossesRef,split:splitStateRef,payoutRatio:payoutRatioRef,baseStake:baseStakeRef,currentStake:currentStakeRef}).current;
   const lastTradeWasLossRef = useRef(false);
-  const recoveryRef = useRef({ enabled: false, type: "OVER", barrier: 2 });
+  const recoveryRef = useRef({ enabled: false, type: "OVER", barrier: 3 });
   const vhOnRef = useRef(false);
   const vhConfigRef = useRef(normalizeVh({}));
   const vhStateRef = useRef(freshVh());
@@ -2096,7 +2099,7 @@ const syncSignalToBot = (signal) => {
               <span className="or-sub or-idle">
                 {isEvenOdd
                   ? 'Scan reads every market for about 15 seconds and gives the best Even/Odd board with its match percentage.'
-                  : 'Scan watches every market for about 45 seconds and gives Over 2 or Under 7 only. No signal is given unless your digit rules hold.'}
+                  : 'Scan watches every market for about 45 seconds, checks digits 0, 1, 8 and 9, flags the markets whose losing digits are running hot, then gives one contract.'}
               </span>
             )}
           </div>
@@ -2210,7 +2213,7 @@ const syncSignalToBot = (signal) => {
               </label>
               <div className={`or-block-body ${useRecovery ? '' : 'or-block-body--off'}`}>
                 <strong className="or-block-title">Recovery</strong>
-                <span className="or-block-hint">After a loss, trade this instead until a trade wins (e.g. lose Over 2, recover Under 7).</span>
+                <span className="or-block-hint">After a loss, trade this instead until a trade wins (e.g. lose Over 2, recover Over 3).</span>
                 <div className="or-block-fields">
                   <label>
                     Recovery contract
