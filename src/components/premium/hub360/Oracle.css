@@ -906,3 +906,5 @@ input:checked + .shub-toggle-track:before { transform: translateX(14px); }
 .or-log tr.is-won td:last-child { color: var(--or-green); font-weight: 700; }
 .or-log tr.is-lost td:last-child { color: #e5484d; font-weight: 700; }
 .or-log-meta { margin: 6px 0; font-size: 11px; color: var(--or-muted); }
+
+.or-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }

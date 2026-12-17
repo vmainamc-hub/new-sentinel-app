@@ -19,6 +19,7 @@ import {
   nextTrade, normalizeVh, tradeWins, vhAfterReal, vhAfterVirtual,
 } from './oracle/trade-plan';
 
+import { AUTO_MIN_STRENGTH, AUTO_RESCAN_MS, addTrade, cycleEnd, freshCycle, qualifies } from './oracle/auto-mode';
 import { SPLIT_DEFAULTS, freshSplit, normalizeSplit, splitAfterTrade, splitStake } from './oracle/split-martingale';
 
 // One place that moves the stake after a real trade closes: the split martingale (default) or the classic multiplier.
@@ -176,8 +177,19 @@ const Oracle = () => {
     setEntryStrictState(on);
     try { window.localStorage.setItem('oracle_entry_strict', on ? '1' : '0'); } catch { /* storage unavailable */ }
   };
+  // ---- Auto mode: scout, run, stop, scout again. The rules are in oracle/auto-mode.ts; the market scan is the same as manual.
+  const [autoMode, setAutoModeState] = useState(false);
+  const autoRef = useRef(false);
+  const setAutoMode = useCallback((on) => { autoRef.current = on; setAutoModeState(on); }, []);
+  const [recoveryProfit, setRecoveryProfit] = useState('0.50');
+  const recoveryProfitRef = useRef(recoveryProfit);
+  recoveryProfitRef.current = recoveryProfit;
+  const [autoNote, setAutoNote] = useState('');
+  const autoCycleRef = useRef(freshCycle());
+  const autoCycleEndedRef = useRef(false); // the stop now happening is a finished cycle, so Auto stays on
+  const autoUsedSignalRef = useRef(null);
   const useEntryDigitRef = useRef(useEntryDigit);
-  useEntryDigitRef.current = useEntryDigit;
+  useEntryDigitRef.current = useEntryDigit || autoMode; // Auto always waits for the signal's entry digit
   const entryStrictRef = useRef(entryStrict);
   entryStrictRef.current = entryStrict;
   const [entryPanel, setEntryPanel] = useState(null); // what the Entry Digit Lab panel shows, null: nothing to show
@@ -333,6 +345,19 @@ const Oracle = () => {
   }, [transactions]);
 
   const getTriggeredTradingLimit = useCallback(() => {
+    if (autoRef.current) {
+      // Auto judges each cycle on its own real trades, not on the Transactions panel's running total.
+      const cycle = autoCycleRef.current;
+      const end = cycleEnd(cycle, {
+        target: parseLimitAmount(targetProfitRef.current),
+        stopLoss: parseLimitAmount(stopLossRef.current),
+        recoveryProfit: Math.max(0, Number(recoveryProfitRef.current) || 0),
+      });
+      if (!end) return null;
+      const label = { target: 'Target reached', recovered: 'Loss recovered', 'stop-loss': 'Stop loss reached' }[end];
+      return { auto: true, reason: `${label} (${cycle.net >= 0 ? '+' : ''}${cycle.net.toFixed(2)}). Auto is going back to the market.` };
+    }
+
     const { totalProfitLoss } = getTransactionsStatisticsTotals();
     const targetProfitLimit = parseLimitAmount(targetProfitRef.current);
 
@@ -750,6 +775,11 @@ const Oracle = () => {
     const preserveOpenContract =
       options.preserveOpenContract ?? Boolean(activeContractsRef.current.size > 0 || run_panel?.has_open_contract);
 
+    if (autoRef.current && !autoCycleEndedRef.current) {
+      setAutoMode(false);
+      setAutoNote(`Auto switched off. ${reason}`);
+    }
+    autoCycleEndedRef.current = false;
     setIsRunning(false);
     isRunningRef.current = false;
     pendingProposalRef.current = false;
@@ -781,7 +811,7 @@ const Oracle = () => {
     }
 
     logMessage(reason);
-  }, [clearContractTracking, releaseTicks, run_panel]);
+  }, [clearContractTracking, releaseTicks, run_panel, setAutoMode]);
 
   const handleStop = useCallback(() => {
     const preserveOpenContract = activeContractsRef.current.size > 0;
@@ -850,6 +880,7 @@ const Oracle = () => {
     lastTradeWasLossRef.current = profit <= 0;
 
     const realWin = profit > 0;
+    if (autoRef.current) autoCycleRef.current = addTrade(autoCycleRef.current, profit);
     realLossStreakRef.current = realWin ? 0 : realLossStreakRef.current + 1;
     if (vhOnRef.current && isEngineKind(tradeTypeRef.current)) {
       const step = vhAfterReal(vhStateRef.current, realWin, vhConfigRef.current);
@@ -870,7 +901,12 @@ const Oracle = () => {
 
     const triggeredLimit = getTriggeredTradingLimit();
     if (triggeredLimit) {
-      Swal.fire(triggeredLimit.alert);
+      if (triggeredLimit.auto) {
+        autoCycleEndedRef.current = true;
+        setAutoNote(triggeredLimit.reason);
+      } else {
+        Swal.fire(triggeredLimit.alert);
+      }
       stopTradingBotNative(triggeredLimit.reason, { preserveOpenContract: false });
       return;
     }
@@ -1313,6 +1349,7 @@ const Oracle = () => {
       return;
     }
 
+    if (autoRef.current) autoCycleRef.current = freshCycle();
     const triggeredLimit = getTriggeredTradingLimit();
     if (triggeredLimit) {
       Swal.fire(triggeredLimit.alert);
@@ -1374,6 +1411,10 @@ const Oracle = () => {
     });
 
     if (!didConnect) {
+      if (autoRef.current) {
+        setAutoMode(false);
+        setAutoNote('Auto switched off: could not connect for trading.');
+      }
       setIsRunning(false);
       isRunningRef.current = false;
       run_panel?.setIsRunning?.(false);
@@ -1389,6 +1430,7 @@ const Oracle = () => {
     initialStake,
     requestProposal,
     run_panel,
+    setAutoMode,
     summary_card,
   ]);
 
@@ -1419,6 +1461,12 @@ const Oracle = () => {
 
   useEffect(() => {
     const handleExternalStop = () => {
+      if (autoRef.current) {
+        setAutoMode(false);
+        oracleScanner.stop();
+        setAnalysisStarted(false);
+        setAutoNote('Auto switched off.');
+      }
       if (!isRunningRef.current && activeContractsRef.current.size === 0 && !run_panel?.has_open_contract) return;
 
       stopTradingBotNative("Bot stopped from the Deriv run panel.", {
@@ -1445,7 +1493,7 @@ const Oracle = () => {
         observer.unregister("oracle.stop", handleStop);
       }
     };
-  }, [handleBotStart, handleStop, run_panel?.has_open_contract, stopTradingBotNative]);
+  }, [handleBotStart, handleStop, run_panel?.has_open_contract, setAutoMode, stopTradingBotNative]);
 
   const handleToggleAnalysis = () => {
     if (analysisStarted) {
@@ -1868,6 +1916,48 @@ const syncSignalToBot = (signal) => {
     presentSignal(best, generatedDigit);
   };
 
+  // ===================== AUTO MODE =====================
+  const autoActionsRef = useRef(null);
+  autoActionsRef.current = { startScan, run: handleBotStart };
+
+  const handleToggleAuto = () => {
+    if (autoRef.current) {
+      setAutoMode(false);
+      setAutoNote('');
+      if (isRunningRef.current) handleStop();
+      stopAll();
+      return;
+    }
+    if (!getStoredAuthContext()) {
+      Swal.fire({ title: "Login Required!", icon: "error", draggable: false });
+      return;
+    }
+    autoUsedSignalRef.current = strongestSignal; // Auto starts from a fresh scan, never from a signal already on screen
+    setAutoNote('');
+    setAutoMode(true);
+    if (!analysisStarted) startScan();
+  };
+
+  // Whenever Oracle is idle with Auto on: run a fresh signal that is strong enough, otherwise go and scout again.
+  useEffect(() => {
+    if (!autoMode || isRunning || analysisStarted) return undefined;
+    const signal = strongestSignal;
+    if (signal && signal !== autoUsedSignalRef.current && qualifies(signal.deviation)) {
+      autoUsedSignalRef.current = signal;
+      setAutoNote('');
+      autoActionsRef.current.run();
+      return undefined;
+    }
+    if (signal && signal !== autoUsedSignalRef.current) {
+      setAutoNote(`Skipped a ${Number(signal.deviation).toFixed(0)}% signal: Auto needs ${AUTO_MIN_STRENGTH}% or more.`);
+    }
+    const timer = window.setTimeout(() => {
+      if (!autoRef.current || isRunningRef.current) return;
+      if (activeContractsRef.current.size === 0) autoActionsRef.current.startScan();
+    }, AUTO_RESCAN_MS);
+    return () => window.clearTimeout(timer);
+  }, [autoMode, isRunning, analysisStarted, strongestSignal, scanEmpty]);
+
   // The scan's own measured deviation, not a win probability (digit contracts have no 80%+ "confidence").
   const signalConfidence = strongestSignal
     ? Math.min(100, Math.max(0, Number(strongestSignal.deviation || 0)))
@@ -1941,16 +2031,41 @@ const syncSignalToBot = (signal) => {
             type="button"
             className={`or-btn ${analysisStarted ? 'or-btn--scan-stop' : 'or-btn--scan'}`}
             onClick={handleToggleAnalysis}
+            disabled={autoMode}
           >
             {analysisStarted ? 'STOP SCAN' : 'SCAN MARKET'}
           </button>
           <button
             type="button"
             onClick={handleBotStart}
+            disabled={autoMode}
             className={`or-btn ${isRunning ? 'or-btn--run-stop' : 'or-btn--run'}`}
           >
             {isRunning ? <FaStop /> : <FaPlay />} {isRunning ? 'STOP BOT' : 'RUN BOT'}
           </button>
+        </div>
+
+        <div className="or-card">
+          <div className="or-block">
+            <label className="or-toggle">
+              <input type="checkbox" aria-label="Auto mode" checked={autoMode} onChange={handleToggleAuto} disabled={isRunning && !autoMode} />
+              <span className="or-toggle-track" />
+            </label>
+            <div className="or-block-body">
+              <strong className="or-block-title">Auto mode{autoMode ? (isRunning ? ' · trading' : ' · scouting') : ''}</strong>
+              <span className="or-block-hint">
+                Finds a market of {AUTO_MIN_STRENGTH}% or more, waits for the entry digit and trades by itself. It stops at the target, the stop loss,
+                or once a loss is recovered, then scouts again until you switch it off.
+              </span>
+              <div className="or-block-fields">
+                <label>
+                  Profit on top after recovery
+                  <input type="number" min="0" step="0.1" value={recoveryProfit} onChange={(e) => setRecoveryProfit(e.target.value)} />
+                </label>
+              </div>
+              {autoNote && <span className="or-block-hint">{autoNote}</span>}
+            </div>
+          </div>
         </div>
 
         {strongestSignal ? (
