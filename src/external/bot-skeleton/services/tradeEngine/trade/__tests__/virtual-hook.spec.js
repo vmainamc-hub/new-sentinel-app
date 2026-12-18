@@ -208,3 +208,29 @@ describe('virtualPurchase', () => {
         expect(() => make({ duration_unit: 'm' }).virtualPurchase('DIGITOVER')).toThrow(/tick-duration/);
     });
 });
+
+describe('Virtual Hook pace: follows how long real purchases take to place', () => {
+    it('is zero until a real purchase has been timed', () => {
+        expect(make().vhPaceLatency()).toBe(0);
+    });
+
+    it('follows the recent real trades (moving average, newest counts most)', () => {
+        const engine = make();
+        engine.vhNoteRealLatency(400);
+        expect(engine.vhPaceLatency()).toBe(400);
+        engine.vhNoteRealLatency(200);
+        expect(engine.vhPaceLatency()).toBe(300);
+        engine.vhNoteRealLatency(200);
+        expect(engine.vhPaceLatency()).toBe(250);
+    });
+
+    it('ignores impossible readings and never waits longer than 1.5 s', () => {
+        const engine = make();
+        engine.vhNoteRealLatency(-5);
+        engine.vhNoteRealLatency(NaN);
+        engine.vhNoteRealLatency(undefined);
+        expect(engine.vhPaceLatency()).toBe(0);
+        engine.vhNoteRealLatency(60000);
+        expect(engine.vhPaceLatency()).toBe(1500);
+    });
+});

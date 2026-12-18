@@ -10,6 +10,10 @@ const SUPPORTED = new Set(['DIGITOVER', 'DIGITUNDER', 'DIGITEVEN', 'DIGITODD', '
 const VIRTUAL_ID_BASE = 9_000_000_000_000;
 let virtual_counter = 0;
 
+// Real purchases take time to reach Deriv; a virtual one does not. To keep virtual trades in step with the real ones, a
+// virtual purchase waits the recent real placement time (a moving average that follows the last few real trades).
+const MAX_PACE_LATENCY_MS = 1500;
+
 // Deriv normally reports pip_size as a decimal count (for example, 3). Some feeds expose the pip step
 // instead (0.001). Normalize both forms so settlement and display use the same precision.
 const pipDecimals = (pip, quote) => {
@@ -65,6 +69,7 @@ export default Engine =>
                     virtualWins: 0,
                     fixedDone: 0,
                     lastWasVirtual: false,
+                    realLatencyMs: 0,
                     subscription: null,
                 };
             }
@@ -143,6 +148,20 @@ export default Engine =>
             } else {
                 s.virtualWins = 0;
             }
+        }
+
+        // Called with how long a real purchase took to place (buy request sent -> buy confirmed).
+        vhNoteRealLatency(ms) {
+            const n = Number(ms);
+            if (!Number.isFinite(n) || n < 0) return;
+            const s = this.vh;
+            const clamped = Math.min(MAX_PACE_LATENCY_MS, n);
+            s.realLatencyMs = s.realLatencyMs ? Math.round(s.realLatencyMs * 0.5 + clamped * 0.5) : Math.round(clamped);
+        }
+
+        // How long a virtual purchase should wait, on top of the execution-speed delay, to match a real one. 0 until a real trade was timed.
+        vhPaceLatency() {
+            return Math.min(MAX_PACE_LATENCY_MS, this._vh?.realLatencyMs || 0);
         }
 
         vhStop() {

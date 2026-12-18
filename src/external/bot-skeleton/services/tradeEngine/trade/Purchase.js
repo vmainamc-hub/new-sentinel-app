@@ -13,6 +13,7 @@ let purchase_reference;
 // Slow execution mode (bottom bar switch): wait before each purchase. Fast (default) does not wait.
 const EXECUTION_SPEED_KEY = 'apex_execution_speed';
 const SLOW_DELAY_MS = 2000;
+const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 const getExecutionDelay = () => {
     try {
         return typeof window !== 'undefined' && window.localStorage.getItem(EXECUTION_SPEED_KEY) === 'slow'
@@ -32,8 +33,11 @@ export default Engine =>
 
         purchase(contract_type) {
             if (this.isPurchaseStopped()) return Promise.resolve();
-            // Virtual trades must follow the live tick stream immediately; only real trades use slow mode.
-            const delay = this.vhIsVirtualNext?.() ? 0 : getExecutionDelay();
+            // A Virtual Hook trade keeps the same pace as a real contract, fast or slow: it waits the same execution-speed
+            // delay (Fast: none, Slow: 2 s) and then the time a real purchase takes to reach Deriv (measured on the real
+            // trades), so its entry tick is the one a real contract placed at this moment would get.
+            const virtual = Boolean(this.vhIsVirtualNext?.());
+            const delay = getExecutionDelay() + (virtual ? Math.round(Number(this.vhPaceLatency?.()) || 0) : 0);
             if (!delay) return this.purchaseNow(contract_type);
             return new Promise(resolve => setTimeout(resolve, delay)).then(() => this.purchaseNow(contract_type));
         }
@@ -54,8 +58,12 @@ export default Engine =>
                 return this.virtualPurchase(contract_type);
             }
 
+            // When the last buy request of this purchase left, to measure how long a real purchase takes to place.
+            let buy_sent_at = 0;
+
             const onSuccess = response => {
                 const { buy } = response;
+                if (buy_sent_at) this.vhNoteRealLatency?.(nowMs() - buy_sent_at);
 
                 // Stop was pressed while this buy was already at Deriv. It cannot be recalled: say so, and do not
                 // start following it or carry on from it.
@@ -105,8 +113,11 @@ export default Engine =>
                 const { id, askPrice } = this.selectProposal(contract_type);
 
                 // Checked again on every retry, so a buy that is being retried cannot go out after Stop.
-                const action = () =>
-                    this.isPurchaseStopped() ? Promise.resolve(STOPPED_BEFORE_BUY) : api_base.api.send({ buy: id, price: askPrice });
+                const action = () => {
+                    if (this.isPurchaseStopped()) return Promise.resolve(STOPPED_BEFORE_BUY);
+                    buy_sent_at = nowMs();
+                    return api_base.api.send({ buy: id, price: askPrice });
+                };
 
                 this.isSold = false;
 
@@ -142,8 +153,11 @@ export default Engine =>
                 ).then(onResult);
             }
             const trade_option = tradeOptionToBuy(contract_type, this.tradeOptions);
-            const action = () =>
-                this.isPurchaseStopped() ? Promise.resolve(STOPPED_BEFORE_BUY) : api_base.api.send(trade_option);
+            const action = () => {
+                if (this.isPurchaseStopped()) return Promise.resolve(STOPPED_BEFORE_BUY);
+                buy_sent_at = nowMs();
+                return api_base.api.send(trade_option);
+            };
 
             this.isSold = false;
 
