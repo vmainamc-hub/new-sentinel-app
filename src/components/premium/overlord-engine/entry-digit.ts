@@ -160,7 +160,7 @@ export class OverlordEntryLab {
     }
 }
 
-export type GateReason = 'no-entry' | 'not-usable' | 'no-tick' | 'waiting' | 'hit';
+export type GateReason = 'no-entry' | 'not-usable' | 'no-tick' | 'waiting' | 'hit' | 'building' | 'broken';
 export type GateDecision = { fire: boolean; reason: GateReason };
 
 /**
@@ -188,4 +188,71 @@ export const entryHeadline = (phase: EntryPhase, entry: OverlordEntry | null, la
     if (phase === 'waiting') return `Waiting for a ${d} on the live feed to trade ${label} (${STRENGTH_WORDS[entry.strength]}).`;
     if (phase === 'signal') return `Entry digit ${d} (${STRENGTH_WORDS[entry.strength]}) for ${label}. Run waits for a ${d} on the live feed before each trade.`;
     return `Entry digit ${d} (${STRENGTH_WORDS[entry.strength]}) for ${label}.`;
+};
+
+
+// ---- Oracle's pattern entry ------------------------------------------------------------------------------------------------------
+// For an Under signal Run waits for AT LEAST 3 digits in a row between 5 and 9, then ONE confirmation digit between 0 and 4: the
+// confirmation digit sends the trade. Over is the inverse: at least 3 in a row between 0 and 4, then one between 5 and 9.
+// It replaces the single entry digit as the way IN (same as before, Run waits for it once and then trades on). A confirmation
+// digit that arrives before 3 are in a row starts the count again.
+export const PATTERN_MIN_RUN = 3;
+/** How many recent digits the runner keeps to count the run (a run longer than this is just as good as one this long). */
+export const PATTERN_TAIL = 60;
+
+const LOW_DIGITS: readonly number[] = [0, 1, 2, 3, 4];
+const HIGH_DIGITS: readonly number[] = [5, 6, 7, 8, 9];
+
+export type PatternRule = {
+    /** How many digits of the "against" band must come in a row. */
+    need: number;
+    against: readonly number[];
+    confirm: readonly number[];
+    againstText: string;
+    confirmText: string;
+};
+
+/** The rule for a contract. Undefined for Even / Odd and anything else: those keep their entry digit. */
+export const patternRule = (side: string): PatternRule | undefined => {
+    if (side === 'UNDER') return { need: PATTERN_MIN_RUN, against: HIGH_DIGITS, confirm: LOW_DIGITS, againstText: '5-9', confirmText: '0-4' };
+    if (side === 'OVER') return { need: PATTERN_MIN_RUN, against: LOW_DIGITS, confirm: HIGH_DIGITS, againstText: '0-4', confirmText: '5-9' };
+    return undefined;
+};
+
+/** How many digits of the "against" band end `digits`, in a row. 0 when the newest digit is not in it (or the side has no pattern). */
+export const patternRun = (side: string, digits: readonly number[]): number => {
+    const rule = patternRule(side);
+    if (!rule) return 0;
+    let run = 0;
+    for (let i = digits.length - 1; i >= 0 && rule.against.includes(digits[i]); i -= 1) run += 1;
+    return run;
+};
+
+/**
+ * Called on every live tick while a trade is due. `run` is the run that stood BEFORE this digit. Fires when this digit is in the
+ * confirmation band and the run before it was long enough. An "against" digit makes the run longer; a confirmation digit that came
+ * too early only breaks it.
+ */
+export const patternGate = (side: string, run: number, tickDigit: number | null): GateDecision => {
+    const rule = patternRule(side);
+    if (!rule) return { fire: false, reason: 'no-entry' };
+    if (tickDigit === null || !Number.isInteger(tickDigit)) return { fire: false, reason: 'no-tick' };
+    if (rule.against.includes(tickDigit)) return { fire: false, reason: 'building' };
+    if (rule.confirm.includes(tickDigit)) return run >= rule.need ? { fire: true, reason: 'hit' } : { fire: false, reason: 'broken' };
+    return { fire: false, reason: 'waiting' };
+};
+
+/** One plain line for the page and the log. `run` counts the digits already in a row. */
+export const patternHeadline = (phase: EntryPhase, side: string, run: number, label: string): string => {
+    const rule = patternRule(side);
+    if (!rule) return '';
+    const need = `${rule.need}+ digits in a row between ${rule.againstText}, then one between ${rule.confirmText}`;
+    if (phase === 'entered') return `The pattern is complete: ${label} sent.`;
+    if (phase === 'waiting') {
+        return run >= rule.need
+            ? `${run} digits in a row between ${rule.againstText}. The next digit between ${rule.confirmText} sends ${label}.`
+            : `Waiting to trade ${label}: ${run} of ${rule.need} digits in a row between ${rule.againstText} so far, then one between ${rule.confirmText}.`;
+    }
+    if (phase === 'signal') return `Entry for ${label}: ${need}. Run waits for it once, then keeps trading.`;
+    return `Entry for ${label}: ${need}.`;
 };

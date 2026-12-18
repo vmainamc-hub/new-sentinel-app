@@ -11,6 +11,7 @@ import { readExecutionSpeed, SLOW_DELAY_MS } from '../execution-speed';
 import { isEngineKind, oracleFeed, oracleScanner, setBot93Source } from './oracle/oracle-engine';
 import { bot93Monitor } from './bot93-monitor';
 import { createEntryRunner } from '../overlord-engine/entry-runner';
+import { patternRule } from '../overlord-engine/entry-digit';
 import { lastDigitOf, logRunOpened, logRunSettled, snapshotSignal } from './oracle/results-log';
 import ResultsLog from './ResultsLog';
 import { fallbackDecimals } from '../overlord-engine/legacy';
@@ -571,6 +572,7 @@ const Oracle = () => {
       setPanel: setEntryPanel,
       now: () => Date.now(),
       parityEntry: true, // Oracle's rule: an Over signal enters on an EVEN digit, an Under signal on an ODD digit
+      patternEntry: true, // Oracle's entry: Under = 3+ digits in a row between 5-9 then one between 0-4 (Over inverse); Even/Odd keep the digit
     });
   }
 
@@ -2064,7 +2066,7 @@ const syncSignalToBot = (signal) => {
             <div className="or-block-body">
               <strong className="or-block-title">Auto mode{autoMode ? (isRunning ? ' · trading' : ' · scouting') : ''}</strong>
               <span className="or-block-hint">
-                Finds a market of {autoMin}% or more, waits for the entry digit and trades by itself. It stops at the target, the stop loss,
+                Finds a market of {autoMin}% or more, waits for its entry and trades by itself. It stops at the target, the stop loss,
                 or once a loss is recovered, then scouts again until you switch it off.
               </span>
               <div className="or-block-fields">
@@ -2184,7 +2186,16 @@ const syncSignalToBot = (signal) => {
                 {flaggedMarkets.length > 3 ? ` +${flaggedMarkets.length - 3}` : ''}
               </p>
             )}
-            {strongestSignal.entry && (
+            {(useEntryDigit || autoMode) && patternRule(strongestSignal.contractType) && (
+              <div className="or-entry-chip is-confirmed">
+                <span className="or-entry-chip-label">🎯 ENTRY</span>
+                <b className="or-entry-chip-digit">{patternRule(strongestSignal.contractType).need}+ in {patternRule(strongestSignal.contractType).againstText}, then one in {patternRule(strongestSignal.contractType).confirmText}</b>
+                <span className="or-entry-chip-note">
+                  {' '}digits in a row, then one confirmation digit · Run waits for it once, then trades on
+                </span>
+              </div>
+            )}
+            {!patternRule(strongestSignal.contractType) && strongestSignal.entry && (
               <div className={`or-entry-chip is-${strongestSignal.entry.strength}`}>
                 <span className="or-entry-chip-label">🎯 ENTRY DIGIT</span>
                 <b className="or-entry-chip-digit">{strongestSignal.entry.digit}</b>
@@ -2304,7 +2315,7 @@ const syncSignalToBot = (signal) => {
           <div className={`or-card or-entry-lab is-${entryPanel.phase}`}>
             <div className="or-entry-head">
               <span className="or-entry-title">🎯 ENTRY DIGIT LAB</span>
-              <span className="or-entry-sub">{entryPanel.marketName} · {entryPanel.label}{entryPanel.parity ? ` · ${entryPanel.parity} entry digits only` : ''}</span>
+              <span className="or-entry-sub">{entryPanel.marketName} · {entryPanel.label}{entryPanel.parity ? ` · ${entryPanel.parity} entry digits only` : ''}{entryPanel.pattern ? ` · ${entryPanel.pattern.need}+ in ${entryPanel.pattern.against}, then one in ${entryPanel.pattern.confirm}` : ''}</span>
             </div>
             <div className="or-entry-now">{entryPanel.headline}</div>
             {entryPanel.view && (
@@ -2414,10 +2425,10 @@ const syncSignalToBot = (signal) => {
               </label>
               <div className={`or-block-body ${useEntryDigit ? '' : 'or-block-body--off'}`}>
                 <strong className="or-block-title">Entry digit lab</strong>
-                <span className="or-block-hint">Every signal comes with an entry digit. Run waits for it once, then keeps trading back to back until you stop.</span>
+                <span className="or-block-hint">Over/Under signals enter on a pattern: Under waits for 3+ digits in a row between 5-9, then one between 0-4 (Over is the inverse). Even/Odd signals come with an entry digit. Run waits once, then keeps trading back to back until you stop.</span>
                 <label className="or-entry-strict">
                   <input type="checkbox" aria-label="Strict entry digit" checked={entryStrict} onChange={(e) => setEntryStrict(e.target.checked)} disabled={isRunning || !useEntryDigit} />
-                  <span>Strict: stand aside while no digit holds up. Off: the best digit is used and labelled weak.</span>
+                  <span>Strict (Even/Odd entry digit): stand aside while no digit holds up. Off: the best digit is used and labelled weak.</span>
                 </label>
               </div>
             </div>

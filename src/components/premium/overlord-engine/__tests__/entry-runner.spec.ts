@@ -281,3 +281,118 @@ describe('entry runner: results, stop and scan', () => {
         expect(t.runner.scan('R_100', 'OVER', 4, HABIT)).toBeNull();
     });
 });
+
+describe("entry runner: Oracle's pattern entry", () => {
+    const base = digitsOf(1990, 7, null);
+    const armWith = (side: string, tail: number[], flags: Partial<EntryRunnerIo> = {}) => {
+        const t = setup({ patternEntry: true, ...flags });
+        expect(t.runner.arm(side, 4, 1)).toBe(true);
+        t.runner.onHistory(t.history([...base, ...tail]));
+        return t;
+    };
+
+    test('Under: 3 in 5-9 in a row, then a 0-4 sends the trade, and not before', () => {
+        const t = armWith('UNDER', [2, 7, 8]); // run of 2 so far
+        t.runner.onTick(tick(6)); // run 3
+        expect(t.trades()).toBe(0);
+        t.runner.onTick(tick(9)); // run 4
+        expect(t.trades()).toBe(0);
+        t.runner.onTick(tick(1)); // confirmation
+        expect(t.trades()).toBe(1);
+        expect(t.runner.waiting).toBe(false);
+        expect(t.logs.some(l => l.includes('4 digits in a row, then a 1 confirmed'))).toBe(true);
+    });
+
+    test('a confirmation digit that comes too early breaks the run: it starts again', () => {
+        const t = armWith('UNDER', [2, 7, 8]);
+        t.runner.onTick(tick(3)); // too early: run was only 2
+        expect(t.trades()).toBe(0);
+        t.runner.onTick(tick(9));
+        t.runner.onTick(tick(9));
+        t.runner.onTick(tick(4)); // only 2 again
+        expect(t.trades()).toBe(0);
+        t.runner.onTick(tick(5));
+        t.runner.onTick(tick(6));
+        t.runner.onTick(tick(7)); // 3 in a row
+        t.runner.onTick(tick(0));
+        expect(t.trades()).toBe(1);
+    });
+
+    test('digits already on the feed when the wait starts count toward the run', () => {
+        const t = armWith('UNDER', [1, 6, 7, 9]); // already 3 in a row
+        t.runner.onTick(tick(2));
+        expect(t.trades()).toBe(1);
+    });
+
+    test('Over is the inverse: 3+ in 0-4 in a row, then a 5-9', () => {
+        const t = armWith('OVER', [8, 3, 1]); // run of 2
+        t.runner.onTick(tick(7)); // too early
+        expect(t.trades()).toBe(0);
+        t.runner.onTick(tick(0));
+        t.runner.onTick(tick(2));
+        t.runner.onTick(tick(4));
+        expect(t.trades()).toBe(0);
+        t.runner.onTick(tick(9));
+        expect(t.trades()).toBe(1);
+        expect(t.logs.some(l => l.includes('3 digits in a row, then a 9 confirmed'))).toBe(true);
+    });
+
+    test('a digit of the other band does not confirm an Over: another 0-4 only lengthens the run', () => {
+        const t = armWith('OVER', [9, 9, 9]); // run 0
+        t.runner.onTick(tick(0));
+        t.runner.onTick(tick(1));
+        t.runner.onTick(tick(2));
+        t.runner.onTick(tick(3));
+        t.runner.onTick(tick(4));
+        expect(t.trades()).toBe(0);
+        t.runner.onTick(tick(6));
+        expect(t.trades()).toBe(1);
+    });
+
+    test('it is the way in: once it fired, the Run keeps trading without waiting for it again', () => {
+        const t = armWith('UNDER', [7, 8, 9]);
+        t.runner.onTick(tick(2));
+        expect(t.trades()).toBe(1);
+        expect(t.runner.arm('UNDER', 6, 1)).toBe(false);
+        t.runner.disarm(); // a new Run waits again
+        expect(t.runner.arm('UNDER', 6, 1)).toBe(true);
+    });
+
+    test('a pattern trade has no single entry digit to record against', () => {
+        const t = armWith('UNDER', [7, 8, 9]);
+        t.runner.onTick(tick(2));
+        expect(t.runner.usedDigit).toBeNull();
+        const logged = t.logs.length;
+        t.runner.record(true); // nothing to weigh against a digit: it must not add a lab line or fail
+        expect(t.logs).toHaveLength(logged);
+    });
+
+    test('the panel shows how far the run is and drops the even/odd line', () => {
+        const t = armWith('UNDER', [3, 7, 8], { parityEntry: true });
+        const p = t.panels[t.panels.length - 1];
+        expect(p?.pattern).toEqual({ need: 3, run: 2, against: '5-9', confirm: '0-4' });
+        expect(p?.headline).toContain('2 of 3 digits in a row between 5-9');
+        expect(p?.parity).toBeNull();
+        t.advance(1000);
+        t.runner.onTick(tick(6));
+        expect(t.panels[t.panels.length - 1]?.pattern?.run).toBe(3);
+    });
+
+    test('Even / Odd keep their entry digit, and without the option nothing changes', () => {
+        const even = armWith('EVEN', [7, 8, 9]);
+        expect(even.panels[even.panels.length - 1]?.pattern).toBeNull();
+        const off = setup();
+        off.runner.arm('UNDER', 6, 1);
+        off.runner.onHistory(off.history([...base, 7, 8, 9]));
+        off.runner.onTick(tick(2));
+        expect(off.panels[off.panels.length - 1]?.pattern).toBeNull();
+        expect(off.logs.some(l => l.includes('Waiting for the entry digit'))).toBe(true);
+    });
+
+    test('the signal line says the pattern, not a digit', () => {
+        const t = setup({ patternEntry: true });
+        t.runner.scan('R_100', 'UNDER', 6, [...base, 7, 8]);
+        expect(t.logs.some(l => l.includes('3+ digits in a row between 5-9, then one between 0-4'))).toBe(true);
+        expect(t.logs.some(l => l.includes('Entry digit'))).toBe(false);
+    });
+});

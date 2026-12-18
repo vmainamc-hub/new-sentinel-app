@@ -1,6 +1,17 @@
 import { describe, expect, test } from 'bun:test';
 import { EntryDigitLab } from '../../ai-intel/entry-lab';
-import { entryGate, entryHeadline, isEntrySide, type OverlordEntry, OverlordEntryLab, overlordSpec } from '../entry-digit';
+import {
+    entryGate,
+    entryHeadline,
+    isEntrySide,
+    type OverlordEntry,
+    OverlordEntryLab,
+    overlordSpec,
+    patternGate,
+    patternHeadline,
+    patternRule,
+    patternRun,
+} from '../entry-digit';
 
 // Uniform noise with one habit that can be switched: right after a 5 the next digit is `rule`.
 const gen = (seed: number) => {
@@ -220,5 +231,60 @@ describe("Oracle's entry rule: Over enters on even digits, Under on odd digits",
         const view = lab.view('A', 'OVER', 4, 1);
         expect(view?.rows.filter(r => r.excluded).map(r => r.digit)).toEqual(odds);
         expect(view?.current === null || (view?.current ?? 1) % 2 === 0).toBe(true);
+    });
+});
+
+describe("Oracle's pattern entry: 3+ digits in a row in one band, then one confirmation digit in the other", () => {
+    test('the bands: Under = 5-9 then 0-4, Over = 0-4 then 5-9, nothing for Even / Odd', () => {
+        const under = patternRule('UNDER');
+        expect(under?.need).toBe(3);
+        expect(under?.against).toEqual([5, 6, 7, 8, 9]);
+        expect(under?.confirm).toEqual([0, 1, 2, 3, 4]);
+        const over = patternRule('OVER');
+        expect(over?.against).toEqual([0, 1, 2, 3, 4]);
+        expect(over?.confirm).toEqual([5, 6, 7, 8, 9]);
+        expect(patternRule('EVEN')).toBeUndefined();
+        expect(patternRule('ODD')).toBeUndefined();
+    });
+
+    test('the run is how many digits of the against band end the history, in a row', () => {
+        expect(patternRun('UNDER', [1, 2, 7, 8, 9])).toBe(3);
+        expect(patternRun('UNDER', [7, 8, 9, 2])).toBe(0);
+        expect(patternRun('UNDER', [])).toBe(0);
+        expect(patternRun('UNDER', [5, 5, 5, 5, 5])).toBe(5);
+        expect(patternRun('OVER', [9, 9, 0, 3, 4])).toBe(3);
+        expect(patternRun('EVEN', [1, 1, 1])).toBe(0);
+    });
+
+    test('Under fires on a 0-4 only after at least 3 digits in 5-9 in a row', () => {
+        for (const digit of [0, 1, 2, 3, 4]) {
+            expect(patternGate('UNDER', 3, digit)).toEqual({ fire: true, reason: 'hit' });
+            expect(patternGate('UNDER', 7, digit).fire).toBe(true);
+            expect(patternGate('UNDER', 2, digit)).toEqual({ fire: false, reason: 'broken' });
+            expect(patternGate('UNDER', 0, digit).fire).toBe(false);
+        }
+        for (const digit of [5, 6, 7, 8, 9]) expect(patternGate('UNDER', 9, digit)).toEqual({ fire: false, reason: 'building' });
+    });
+
+    test('Over is the inverse', () => {
+        for (const digit of [5, 6, 7, 8, 9]) {
+            expect(patternGate('OVER', 3, digit).fire).toBe(true);
+            expect(patternGate('OVER', 2, digit).fire).toBe(false);
+        }
+        for (const digit of [0, 1, 2, 3, 4]) expect(patternGate('OVER', 9, digit).fire).toBe(false);
+    });
+
+    test('no tick, or a side with no pattern, never fires', () => {
+        expect(patternGate('UNDER', 5, null).fire).toBe(false);
+        expect(patternGate('UNDER', 5, 2.5).fire).toBe(false);
+        expect(patternGate('EVEN', 5, 2).fire).toBe(false);
+    });
+
+    test('the headline says how far the run is', () => {
+        expect(patternHeadline('waiting', 'UNDER', 2, 'Under 6')).toContain('2 of 3 digits in a row between 5-9');
+        expect(patternHeadline('waiting', 'UNDER', 3, 'Under 6')).toContain('next digit between 0-4 sends Under 6');
+        expect(patternHeadline('waiting', 'OVER', 1, 'Over 3')).toContain('1 of 3 digits in a row between 0-4');
+        expect(patternHeadline('signal', 'OVER', 0, 'Over 3')).toContain('then one between 5-9');
+        expect(patternHeadline('entered', 'OVER', 0, 'Over 3')).toContain('Over 3 sent');
     });
 });

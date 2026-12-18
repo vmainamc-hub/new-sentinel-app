@@ -12,7 +12,22 @@
 // The market's live ticks come over the page's trading socket. When nothing else already streams that market, the history request
 // also subscribes to it, and the subscription is recorded in the page's tick-stream book (`subs`) so a paper trade does not subscribe twice.
 import { digitOfQuote } from '../hub360/oracle/trade-plan';
-import { entryGate, entryHeadline, type EntryPhase, isEntrySide, type LabView, type OverlordEntry, OverlordEntryLab, overlordSpec, parityEntryDigits } from './entry-digit';
+import {
+    entryGate,
+    entryHeadline,
+    type EntryPhase,
+    isEntrySide,
+    type LabView,
+    type OverlordEntry,
+    OverlordEntryLab,
+    overlordSpec,
+    parityEntryDigits,
+    PATTERN_TAIL,
+    patternGate,
+    patternHeadline,
+    patternRule,
+    patternRun,
+} from './entry-digit';
 
 /** Ticks of history the lab reads when a wait starts. */
 export const ENTRY_HISTORY_TICKS = 2200;
@@ -49,6 +64,8 @@ export type EntryPanel = {
     headline: string;
     /** Oracle's rule when it applies to this contract: Over enters on even digits only, Under on odd digits only. */
     parity: 'even' | 'odd' | null;
+    /** Oracle's pattern entry when it applies to this contract: how far the run of digits is. Null when the entry digit decides. */
+    pattern: { need: number; run: number; against: string; confirm: string } | null;
 };
 
 type PanelSetter = (next: EntryPanel | null | ((prev: EntryPanel | null) => EntryPanel | null)) => void;
@@ -75,15 +92,31 @@ export type EntryRunnerIo = {
     now: () => number;
     /** Oracle only: Over signals enter on EVEN digits, Under signals on ODD digits. Off (Overlord, others) when absent. */
     parityEntry?: boolean;
+    /**
+     * Oracle only: Over / Under trades enter on a pattern instead of one entry digit. Under: 3+ digits in a row between 5-9, then one
+     * between 0-4. Over: the inverse. Even / Odd keep their entry digit. Off (Overlord, others) when absent.
+     */
+    patternEntry?: boolean;
 };
 
 type Target = { symbol: string; side: string; barrier: number; duration: number };
 type Armed = Target & { lastAsideLog: number };
 type Used = Target & { digit: number };
-type Feed = { ws: SocketLike; symbol: string; loaded: boolean; unusable: boolean; lastEpoch: number; subscribedByMe: boolean };
+type Feed = {
+    ws: SocketLike;
+    symbol: string;
+    loaded: boolean;
+    unusable: boolean;
+    lastEpoch: number;
+    subscribedByMe: boolean;
+    /** The newest digits of the market (history, then live), for the pattern entry. */
+    recent: number[];
+};
 
 export const createEntryRunner = (io: EntryRunnerIo) => {
     const parityEntry = io.parityEntry === true;
+    const patternEntry = io.patternEntry === true;
+    const usesPattern = (side: string): boolean => patternEntry && patternRule(side) !== undefined;
     const runLab = new OverlordEntryLab({}, { parityEntry }); // read by Run: fresh history on every wait, then every live tick
     const scanLab = new OverlordEntryLab({}, { parityEntry }); // read by a scan for its signal, never disturbs a running one
     let feed: Feed | null = null;
@@ -93,9 +126,11 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
     let shown: Target | null = null;
     let panelAt = Number.NEGATIVE_INFINITY;
 
-    const panelOf = (lab: OverlordEntryLab, t: Target, phase: EntryPhase): EntryPanel => {
+    const panelOf = (lab: OverlordEntryLab, t: Target, phase: EntryPhase, digits: readonly number[] = []): EntryPanel => {
         const entry = lab.entry(t.symbol, t.side, t.barrier, t.duration, io.strict());
         const label = entry?.label ?? contractLabel(t.side, t.barrier);
+        const rule = usesPattern(t.side) ? patternRule(t.side) : undefined;
+        const run = rule ? patternRun(t.side, digits) : 0;
         return {
             market: t.symbol,
             marketName: io.name(t.symbol),
@@ -107,8 +142,9 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
             entry,
             minTicks: lab.minTicks,
             view: lab.view(t.symbol, t.side, t.barrier, t.duration),
-            headline: entryHeadline(phase, entry, label, lab.minTicks),
-            parity: parityEntry && parityEntryDigits(t.side) ? (t.side === 'OVER' ? 'even' : 'odd') : null,
+            headline: rule ? patternHeadline(phase, t.side, run, label) : entryHeadline(phase, entry, label, lab.minTicks),
+            parity: !rule && parityEntry && parityEntryDigits(t.side) ? (t.side === 'OVER' ? 'even' : 'odd') : null,
+            pattern: rule ? { need: rule.need, run, against: rule.againstText, confirm: rule.confirmText } : null,
         };
     };
 
@@ -118,7 +154,7 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
         if (!t) return;
         shown = { symbol: t.symbol, side: t.side, barrier: t.barrier, duration: t.duration };
         panelAt = io.now();
-        io.setPanel(panelOf(runLab, shown, phase));
+        io.setPanel(panelOf(runLab, shown, phase, feed && feed.symbol === shown.symbol ? feed.recent : []));
     };
 
     /** The trade that was waiting goes out without an entry digit because the lab could not read the market. */
@@ -141,7 +177,7 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
             io.setSubs(subs);
         }
         const subscribedByMe = !subs.symbols.has(market);
-        feed = { ws, symbol: market, loaded: false, unusable: false, lastEpoch: 0, subscribedByMe };
+        feed = { ws, symbol: market, loaded: false, unusable: false, lastEpoch: 0, subscribedByMe, recent: [] };
         ws.send(
             JSON.stringify({
                 ticks_history: market,
@@ -171,9 +207,11 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
                 return null;
             }
             const t = { symbol, side, barrier, duration: io.duration() };
-            const panel = panelOf(scanLab, t, 'signal');
+            const panel = panelOf(scanLab, t, 'signal', digits);
             io.setPanel(panel);
-            if (panel.entry) {
+            if (panel.pattern) {
+                io.log(`🎯 ${panel.headline}`);
+            } else if (panel.entry) {
                 io.log(`🎯 Entry digit ${panel.entry.digit} (${panel.entry.strength}) for ${panel.entry.label} on ${io.name(symbol)}: ${panel.entry.note}`);
             }
             return panel.entry;
@@ -190,7 +228,11 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
             if (feed?.unusable) return false;
             if (!armed || armed.symbol !== market || armed.side !== side || armed.barrier !== barrier || armed.duration !== duration) {
                 armed = { symbol: market, side, barrier, duration, lastAsideLog: Number.NEGATIVE_INFINITY };
-                io.log(`⏳ Waiting for the entry digit on ${io.name(market)} before trading ${contractLabel(side, barrier)}...`);
+                io.log(
+                    usesPattern(side)
+                        ? `⏳ Waiting for the entry pattern on ${io.name(market)} before trading ${contractLabel(side, barrier)}...`
+                        : `⏳ Waiting for the entry digit on ${io.name(market)} before trading ${contractLabel(side, barrier)}...`
+                );
             }
             if (feed?.loaded) show('waiting');
             return true;
@@ -216,6 +258,7 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
                 return true;
             }
             feed.loaded = true;
+            feed.recent = (digits as number[]).slice(-PATTERN_TAIL);
             feed.lastEpoch = Number(Array.isArray(times) ? times[times.length - 1] : 0) || 0;
             if (armed) show('waiting');
             return true;
@@ -240,6 +283,8 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
             const digit = digitOfQuote(tick.quote, tick.pip_size);
             if (digit === null) return;
             runLab.observe(feed.symbol, digit);
+            const before = feed.recent; // the digits that came before this one: the run the pattern counts
+            feed.recent = [...before, digit].slice(-PATTERN_TAIL);
 
             const stale = io.now() - panelAt >= ENTRY_PANEL_EVERY_MS;
             if (!armed || armed.symbol !== feed.symbol) {
@@ -247,6 +292,22 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
                 return;
             }
             const due = armed;
+            if (usesPattern(due.side)) {
+                const run = patternRun(due.side, before);
+                if (patternGate(due.side, run, digit).fire) {
+                    armed = null;
+                    entered = due.symbol;
+                    used = null; // there is no single entry digit to weigh this trade against
+                    io.log(
+                        `🎯 ${run} digits in a row, then a ${digit} confirmed on ${io.name(due.symbol)}: sending ${contractLabel(due.side, due.barrier)} now.`
+                    );
+                    show('entered', due);
+                    io.trade();
+                    return;
+                }
+                if (stale) show('waiting', due);
+                return;
+            }
             const entry = runLab.entry(due.symbol, due.side, due.barrier, due.duration, io.strict());
             const decision = entryGate(entry, digit);
             if (decision.fire) {
@@ -289,7 +350,9 @@ export const createEntryRunner = (io: EntryRunnerIo) => {
 
         /** Stop: the wait is dropped, the panel stays as a record. */
         stopped(): void {
-            io.setPanel(p => (p ? { ...p, phase: 'idle', headline: entryHeadline('idle', p.entry, p.label, p.minTicks) } : p));
+            io.setPanel(p =>
+                p ? { ...p, phase: 'idle', headline: p.pattern ? patternHeadline('idle', p.side, p.pattern.run, p.label) : entryHeadline('idle', p.entry, p.label, p.minTicks) } : p
+            );
         },
 
         /** The page released its tick streams: the next wait reads fresh history. */
