@@ -1,7 +1,7 @@
 {
   "version": 1,
   "site_id": "apex-sentinel",
-  "count": 94,
+  "count": 95,
   "bots": [
     {
       "id": "grffy-v1",
@@ -848,6 +848,15 @@
       "description": "Trades Under 5 on one market (Volatility 100 by default; change it in the Trade definition). After a loss it switches to Even or Odd, and returns to Under 5 once the loss is recovered. Settings are the first lines under Run once at start: BASE STAKE, UNDER BARRIER (1-9, default 5), RECOVERY CONTRACT (EVEN, ODD, AUTO FOLLOW or AUTO REVERSE: AUTO picks Even or Odd before each recovery trade from the last AUTO WINDOW digits, following the one that appeared more or the one that appeared less), AUTO WINDOW (default 10: smaller switches faster, bigger switches slower), SPLIT PARTS (default 3: the loss is recovered over 3 wins), MAX STAKE MULTIPLE (default 8: no stake above 8x the base stake), MAX LOSSES IN A ROW (default 6: then the loss is accepted and the bot restarts at the base stake), TAKE PROFIT (default 20) and STOP LOSS (default 50, the bot also stops if the next stake could pass it). The Journal shows each recovery step. Uses the new Purchase Even/Odd block.",
       "emoji": "FREE BOT",
       "priority": 94
+    },
+    {
+      "id": "under-7-over-3-split-recovery",
+      "name": "95. Under 7 / Over 3 Split Recovery",
+      "file": "Under7_Over3_Recovery.xml",
+      "asset": "uploads/apex-sentinel/under-7-over-3-split-recovery.xml",
+      "description": "Volatility 100 (1s), 1 tick. First trade waits for ENTRY DIGIT (default 9) with digits 0-6 at 70% or more of the last 100, then trades Under 7 back to back. After a loss it trades Over 3 and recovers over about SPLIT PARTS wins (default 3). Base stake 0.50, TAKE PROFIT 5, STOP LOSS 16. Losses can exceed wins; test on demo first.",
+      "emoji": "FREE BOT",
+      "priority": 95
     }
   ]
 }
