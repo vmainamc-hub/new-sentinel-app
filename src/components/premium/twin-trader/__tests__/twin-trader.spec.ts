@@ -30,8 +30,8 @@ describe('engine', () => {
     it('encodes wins as 0 and losses as 9, with a flat price losing both ways', () => {
         expect(outcomeSeries('RISE', [], [1, 2, 2, 1])).toEqual([0, 9, 9]);
         expect(outcomeSeries('FALL', [], [1, 2, 2, 1])).toEqual([9, 9, 0]);
-        expect(outcomeSeries('OVER4', [4, 5], [])).toEqual([9, 0]);
-        expect(outcomeSeries('UNDER5', [4, 5], [])).toEqual([0, 9]);
+        expect(outcomeSeries('OVER3', [3, 4], [])).toEqual([9, 0]);
+        expect(outcomeSeries('UNDER6', [5, 6], [])).toEqual([0, 9]);
         expect(outcomeSeries('EVEN', [4, 5], [])).toEqual([0, 9]);
     });
 
@@ -202,7 +202,7 @@ describe('runner', () => {
 
     it('moves recovery to another contract when taking turns, and stays put when not', async () => {
         for (const fairTurns of [true, false]) {
-            const t = setup({ settle: loss, load: () => ({ ...lenient, fairTurns }) });
+            const t = setup({ settle: loss, load: () => ({ ...lenient, fairTurns, switchWhileRecovering: false }) });
             t.runner.start();
             await t.run(30);
             expect(new Set(t.bought.map(b => b.contract_type)).size > 1).toBe(fairTurns);
@@ -220,7 +220,7 @@ describe('runner', () => {
 
     it('buys no recovery trade when nothing meets the recovery threshold', async () => {
         for (const bar of [{ recoveryMinScore: 100 }, { recoveryMinRate: 100 }]) {
-            const t = setup({ settle: loss, load: () => ({ ...lenient, ...bar }) });
+            const t = setup({ settle: loss, load: () => ({ ...lenient, rule: 'engines' as const, ...bar }) });
             t.runner.start();
             await t.run(30);
             expect(t.bought.length).toBe(1);
@@ -250,5 +250,25 @@ describe('runner', () => {
         const t = setup({ isAuthorized: () => false });
         t.runner.start();
         expect(t.runner.isRunning()).toBe(false);
+    });
+});
+
+describe('recent percentage rule', () => {
+    const digits = (d: number[]) => Array.from({ length: 600 }, (_, i) => d[i % d.length]);
+    const recent = { window: 100, margin: 3 };
+
+    it('buys Over 3 and Even when their latest share clears fair plus the margin', () => {
+        const series = digits([4, 6, 8, 2]);
+        expect(readTwin('R_10', series, [], 'EVEN', 'trend', recent)!.tier).toBe('STRONG');
+        expect(readTwin('R_10', digits([4, 5, 6, 7, 8, 9, 4, 0, 1, 2]), [], 'OVER3', 'trend', recent)!.tier).toBe(
+            'STRONG'
+        );
+    });
+
+    it('holds Under 6 to its 60% fair rate', () => {
+        // Six digits in ten win: exactly fair, so it does not qualify.
+        const read = readTwin('R_10', digits([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), [], 'UNDER6', 'trend', recent)!;
+        expect(read.tier).toBeNull();
+        expect(read.vetoReason).toContain('needs 63%');
     });
 });

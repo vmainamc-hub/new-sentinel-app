@@ -5,7 +5,8 @@ import { allMarketsFeed } from '../sixfold/all-markets-feed';
 import { ALL_SYMBOLS } from '../sixfold/markets';
 import { TwinRunner } from './runner';
 
-const SETTINGS_KEY = 'twin-trader.settings.v1';
+const SETTINGS_KEY = 'twin-trader.settings.v2';
+const OLD_SETTINGS_KEY = 'twin-trader.settings.v1';
 /** The 18 markets Twin Trader scans (Volatility, 1s Volatility and Jump indices). */
 export const TWIN_SYMBOLS = ALL_SYMBOLS.filter(s => s !== '1HZ150V' && s !== '1HZ250V');
 
@@ -25,7 +26,15 @@ export const twinRunner = new TwinRunner({
     random: Math.random,
     load: () => {
         try {
-            return JSON.parse(window.localStorage.getItem(SETTINGS_KEY) ?? 'null');
+            const saved = window.localStorage.getItem(SETTINGS_KEY);
+            if (saved) return JSON.parse(saved);
+            // Stake and limits carry over; contracts and switching start from the new defaults.
+            const old = JSON.parse(window.localStorage.getItem(OLD_SETTINGS_KEY) ?? 'null');
+            if (!old) return null;
+            delete old.contracts;
+            delete old.analyse;
+            delete old.switchWhileRecovering;
+            return old;
         } catch {
             return null;
         }

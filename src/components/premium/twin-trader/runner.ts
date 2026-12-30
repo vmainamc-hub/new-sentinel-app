@@ -18,7 +18,7 @@ import {
 } from './engine';
 import {
     applyResult,
-    DEFAULT_RATIO,
+    defaultRatio,
     effectiveStopLoss,
     freshSession,
     nextStake,
@@ -257,7 +257,9 @@ export class TwinRunner {
         const prices = this.io.feed.getLivePrices()[symbol] ?? [];
         if (!digits || digits.length < MIN_TICKS) return null;
         if (this.io.feed.isOffered(symbol, twinContract(id).type) === false) return null;
-        return readTwin(symbol, digits, prices, id, this.settings.riseFallStyle);
+        const { rule, recentTicks, recentMargin, riseFallStyle } = this.settings;
+        const recent = rule === 'recent' ? { window: recentTicks, margin: recentMargin } : undefined;
+        return readTwin(symbol, digits, prices, id, riseFallStyle, recent);
     }
 
     private readsFor(id: TwinId): TwinRead[] {
@@ -275,7 +277,10 @@ export class TwinRunner {
         const recovering = this.session.toRecover > 0;
         return (
             r.symbol !== this.lostSymbol &&
-            (!recovering || (r.score >= recoveryMinScore && r.rate * 100 >= recoveryMinRate)) &&
+            (!recovering ||
+                // The engine score bar belongs to the engines; the percentage rule has its own threshold.
+                ((this.settings.rule === 'recent' || r.score >= recoveryMinScore) &&
+                    r.rate * 100 >= recoveryMinRate)) &&
             tradable(r, this.settings.quality) &&
             last !== null &&
             this.io.now() - last <= FRESH_TICK_MS &&
@@ -287,7 +292,7 @@ export class TwinRunner {
     private queue(): TwinId[] {
         const list = this.settings.contracts;
         // While recovering with switching off, stay on the contract that lost. Taking turns always switches: otherwise one
-        // losing contract holds the run and the others (above all Over 4 / Under 5) never trade.
+        // losing contract holds the run and the others (above all Over 3 / Under 6) never trade.
         const { switchWhileRecovering, fairTurns } = this.settings;
         if (this.session.toRecover > 0 && !switchWhileRecovering && !fairTurns && this.lastId) return [this.lastId];
         const start =
@@ -388,7 +393,7 @@ export class TwinRunner {
     }
 
     private ratioFor(id: TwinId | undefined) {
-        return (id && this.ratio[id]) || DEFAULT_RATIO;
+        return (id && this.ratio[id]) || defaultRatio(id);
     }
 
     private push(data: Loose) {

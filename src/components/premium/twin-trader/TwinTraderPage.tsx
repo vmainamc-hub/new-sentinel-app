@@ -94,9 +94,7 @@ const TwinTraderPage = () => {
         <div className='twin'>
             <header>
                 <h1>Twin Trader</h1>
-                <p>
-                    Six contracts, 18 markets. Each pick is judged by the app&apos;s engines, not by percentage alone.
-                </p>
+                <p>Six contracts, 18 markets. Pick how each trade is judged.</p>
             </header>
 
             <div className='twin__stats'>
@@ -159,6 +157,32 @@ const TwinTraderPage = () => {
                         onChange={v => set({ fairTurns: v })}
                     />
                     <Choice
+                        label='Judge by'
+                        value={s.rule}
+                        disabled={running}
+                        onPick={v => set({ rule: v })}
+                        options={[
+                            ['recent', 'Recent percentage'],
+                            ['engines', 'App engines'],
+                        ]}
+                    />
+                    {s.rule === 'recent' && (
+                        <div className='twin__two'>
+                            <NumberField
+                                label='Recent ticks'
+                                value={s.recentTicks}
+                                disabled={running}
+                                onCommit={v => set({ recentTicks: v })}
+                            />
+                            <NumberField
+                                label='Points above fair'
+                                value={s.recentMargin}
+                                disabled={running}
+                                onCommit={v => set({ recentMargin: v })}
+                            />
+                        </div>
+                    )}
+                    <Choice
                         label='Analyse'
                         value={s.analyse}
                         disabled={running}
@@ -176,26 +200,30 @@ const TwinTraderPage = () => {
                             onCommit={v => set({ runsPerSignal: v })}
                         />
                     )}
-                    <Choice
-                        label='Signal quality'
-                        value={s.quality}
-                        disabled={running}
-                        onPick={v => set({ quality: v })}
-                        options={[
-                            ['strong', 'Strong only'],
-                            ['balanced', 'Strong or fair'],
-                        ]}
-                    />
-                    <Choice
-                        label='Rise / Fall logic'
-                        value={s.riseFallStyle}
-                        disabled={running}
-                        onPick={v => set({ riseFallStyle: v })}
-                        options={[
-                            ['trend', 'Follow trend'],
-                            ['reversal', 'Reversal'],
-                        ]}
-                    />
+                    {s.rule === 'engines' && (
+                        <>
+                            <Choice
+                                label='Signal quality'
+                                value={s.quality}
+                                disabled={running}
+                                onPick={v => set({ quality: v })}
+                                options={[
+                                    ['strong', 'Strong only'],
+                                    ['balanced', 'Strong or fair'],
+                                ]}
+                            />
+                            <Choice
+                                label='Rise / Fall logic'
+                                value={s.riseFallStyle}
+                                disabled={running}
+                                onPick={v => set({ riseFallStyle: v })}
+                                options={[
+                                    ['trend', 'Follow trend'],
+                                    ['reversal', 'Reversal'],
+                                ]}
+                            />
+                        </>
+                    )}
                     <Check
                         label='Wait for an entry digit (digit contracts)'
                         checked={s.waitForEntry}
@@ -209,12 +237,14 @@ const TwinTraderPage = () => {
                         onChange={v => set({ switchWhileRecovering: v })}
                     />
                     <div className='twin__two'>
-                        <NumberField
-                            label='Recovery min score'
-                            value={s.recoveryMinScore}
-                            disabled={running}
-                            onCommit={v => set({ recoveryMinScore: v })}
-                        />
+                        {s.rule === 'engines' && (
+                            <NumberField
+                                label='Recovery min score'
+                                value={s.recoveryMinScore}
+                                disabled={running}
+                                onCommit={v => set({ recoveryMinScore: v })}
+                            />
+                        )}
                         <NumberField
                             label='Recovery min win % (0 = off)'
                             value={s.recoveryMinRate}
@@ -343,9 +373,10 @@ const TwinTraderPage = () => {
                         </div>
                     ))}
                     <p className='twin__muted'>
-                        The percentage is how often the contract would have won over the last 1,000 ticks. Synthetic
-                        ticks are random, so no score guarantees the next result. Martingale raises stakes after losses;
-                        test on a demo account first.
+                        The percentage is how often the contract would have won over the last{' '}
+                        {s.rule === 'recent' ? s.recentTicks : '1,000'} ticks. A random market gives 60% for Over 3 and
+                        Under 6 and 50% for the others. Ticks are random, so no percentage guarantees the next result.
+                        Martingale raises stakes after losses; test on a demo account first.
                     </p>
                 </section>
             </div>

@@ -2,6 +2,10 @@
 import { type Quality, type RiseFallStyle, TWIN_CONTRACTS, type TwinId } from './engine';
 
 export type TwinSettings = {
+    /** 'recent' buys on the latest win percentage; 'engines' asks the app's engines. */
+    rule: 'recent' | 'engines';
+    recentTicks: number;
+    recentMargin: number;
     contracts: TwinId[];
     switching: 'random' | 'order';
     analyse: 'everyN' | 'everyRun';
@@ -33,9 +37,12 @@ export type TwinSettings = {
 export const DEFAULTS: TwinSettings = {
     contracts: TWIN_CONTRACTS.map(c => c.id),
     switching: 'order',
-    analyse: 'everyN',
+    rule: 'recent',
+    recentTicks: 100,
+    recentMargin: 3,
+    analyse: 'everyRun',
     runsPerSignal: 3,
-    switchWhileRecovering: false,
+    switchWhileRecovering: true,
     martingale: 'split',
     recoveryRuns: 3,
     stake: 0.5,
@@ -57,6 +64,8 @@ export const DEFAULTS: TwinSettings = {
 export const MIN_STAKE = 0.35;
 /** Profit per unit staked assumed until a real purchase shows the market's payout. */
 export const DEFAULT_RATIO = 0.95;
+/** Over 3 and Under 6 win more often, so they pay less. */
+export const defaultRatio = (id?: TwinId) => (id === 'OVER3' || id === 'UNDER6' ? 0.6 : DEFAULT_RATIO);
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 const num = (v: unknown, fallback: number, min: number, max: number) => {
@@ -72,7 +81,10 @@ export function normalizeSettings(raw: Partial<TwinSettings> | null | undefined)
     return {
         contracts: Array.isArray(r.contracts) ? known.filter(id => r.contracts.includes(id)) : [...known],
         switching: pick(r.switching, ['random', 'order'], 'order'),
-        analyse: pick(r.analyse, ['everyN', 'everyRun'], 'everyN'),
+        rule: pick(r.rule, ['recent', 'engines'], 'recent'),
+        recentTicks: Math.round(num(r.recentTicks, DEFAULTS.recentTicks, 20, 1000)),
+        recentMargin: num(r.recentMargin, DEFAULTS.recentMargin, 0, 30),
+        analyse: pick(r.analyse, ['everyN', 'everyRun'], 'everyRun'),
         runsPerSignal: Math.round(num(r.runsPerSignal, 3, 1, 100)),
         switchWhileRecovering: !!r.switchWhileRecovering,
         martingale: pick(r.martingale, ['split', 'normal'], 'split'),

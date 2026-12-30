@@ -1,9 +1,9 @@
 // TWIN TRADER ENGINE. Pure and framework-free.
 //
-// Six contracts (Rise, Fall, Even, Odd, Over 4, Under 5), each read on every market through the engines the other tools
+// Six contracts (Rise, Fall, Even, Odd, Over 3, Under 6), each read on every market through the engines the other tools
 // already use. The recent win percentage is shown, but it is only one input to the verdict.
 //
-//   Over 4 / Under 5  the whole Oracle Over/Under reader (speed, edge digits, barrier, digit psychology, bars, losing risk,
+//   Over 3 / Under 6  the whole Oracle Over/Under reader (speed, edge digits, barrier, digit psychology, bars, losing risk,
 //                     Pulse, Kalman, special digits, Sixfold pressure, multi-window, meter, viability, Apex regime)
 //   Even / Odd        Oracle's Even/Odd board rules, Overlord's latest-ticks evidence, digit catch-up psychology,
 //                     Sixfold losing/winning pressure, Apex regime, and the outcome engines below
@@ -12,6 +12,9 @@
 //   Outcome engines   Pulse, Kalman, multi-window and meter, run on the contract's win/loss series
 //
 // A HARD layer that fails vetoes the contract. STRONG = every required layer agrees. BEST = nothing vetoes it.
+//
+// By default none of these vetoes a trade: the "recent percentage" rule (readRecent) buys on how often the contract has
+// won lately. The engines above run when the operator picks "App engines".
 //
 // Honest limit: Deriv synthetic ticks are random. These engines filter and rank what a market has been doing; they do not
 // change the odds of the next tick.
@@ -34,7 +37,7 @@ import {
 } from '../sixfold/pressure';
 import { regimeCell } from '../sixfold/regime';
 
-export type TwinId = 'RISE' | 'FALL' | 'EVEN' | 'ODD' | 'OVER4' | 'UNDER5';
+export type TwinId = 'RISE' | 'FALL' | 'EVEN' | 'ODD' | 'OVER3' | 'UNDER6';
 
 export type TwinContract = { id: TwinId; label: string; type: string; barrier?: number };
 
@@ -43,8 +46,8 @@ export const TWIN_CONTRACTS: readonly TwinContract[] = [
     { id: 'FALL', label: 'Fall', type: 'PUT' },
     { id: 'EVEN', label: 'Even', type: 'DIGITEVEN' },
     { id: 'ODD', label: 'Odd', type: 'DIGITODD' },
-    { id: 'OVER4', label: 'Over 4', type: 'DIGITOVER', barrier: 4 },
-    { id: 'UNDER5', label: 'Under 5', type: 'DIGITUNDER', barrier: 5 },
+    { id: 'OVER3', label: 'Over 3', type: 'DIGITOVER', barrier: 3 },
+    { id: 'UNDER6', label: 'Under 6', type: 'DIGITUNDER', barrier: 6 },
 ];
 
 export const twinContract = (id: TwinId) => TWIN_CONTRACTS.find(c => c.id === id)!;
@@ -81,8 +84,8 @@ export const BAR_TICKS = 5;
 /** The digit contract behind a Twin contract (null for Rise / Fall). */
 export const digitContract = (id: TwinId): Contract | null => {
     if (id === 'EVEN' || id === 'ODD') return { side: id, param: 0 };
-    if (id === 'OVER4') return { side: 'OVER', param: 4 };
-    if (id === 'UNDER5') return { side: 'UNDER', param: 5 };
+    if (id === 'OVER3') return { side: 'OVER', param: 3 };
+    if (id === 'UNDER6') return { side: 'UNDER', param: 6 };
     return null;
 };
 
@@ -102,7 +105,7 @@ export function outcomeSeries(id: TwinId, digits: readonly number[], prices: rea
     }
     return digits.map(d => {
         const won =
-            id === 'EVEN' ? d % 2 === 0 : id === 'ODD' ? d % 2 === 1 : id === 'OVER4' ? d > c.barrier! : d < c.barrier!;
+            id === 'EVEN' ? d % 2 === 0 : id === 'ODD' ? d % 2 === 1 : id === 'OVER3' ? d > c.barrier! : d < c.barrier!;
         return won ? 0 : 9;
     });
 }
@@ -291,20 +294,55 @@ function priceLayers(prices: readonly number[], id: 'RISE' | 'FALL', style: Rise
     return layers;
 }
 
+/** Win share a random market gives each contract. Over 3 and Under 6 each win on six digits of ten. */
+export const fairRate = (id: TwinId) => (id === 'OVER3' || id === 'UNDER6' ? 0.6 : 0.5);
+
+export type Recent = {
+    /** How many of the latest ticks are counted. */
+    window: number;
+    /** Percentage points above the fair rate the contract must have reached. */
+    margin: number;
+};
+
+/** The recent percentage rule: one layer, no engines. */
+function readRecent(symbol: string, series: readonly number[], id: TwinId, { window, margin }: Recent): TwinRead {
+    const last = series.slice(-window);
+    const won = last.filter(d => d === 0).length;
+    const rate = last.length ? won / last.length : 0;
+    const need = fairRate(id) * 100 + margin;
+    const ok = rate * 100 >= need - 1e-9;
+    // 50 = fair, so contracts with different fair rates compare by how far above fair they are.
+    const score = Math.round(Math.max(0, Math.min(100, 50 + (rate - fairRate(id)) * 500)) * 10) / 10;
+    const detail = `won ${won} of the last ${last.length} ticks (${(rate * 100).toFixed(1)}%), needs ${need}%`;
+    const layers = [layer('Twin Trader', 'Recent percentage', ok, score, 1, detail, { hard: true })];
+    return {
+        id,
+        label: twinContract(id).label,
+        symbol,
+        rate,
+        score,
+        layers,
+        tier: ok ? 'STRONG' : null,
+        vetoReason: ok ? '' : `Recent percentage: ${detail}`,
+    };
+}
+
 export function readTwin(
     symbol: string,
     digits: readonly number[],
     prices: readonly number[],
     id: TwinId,
-    style: RiseFallStyle = 'trend'
+    style: RiseFallStyle = 'trend',
+    recent?: Recent
 ): TwinRead | null {
     const isPrice = id === 'RISE' || id === 'FALL';
     if (digits.length < MIN_TICKS || (isPrice && prices.length < MIN_TICKS)) return null;
     const series = outcomeSeries(id, digits, prices);
+    if (recent) return readRecent(symbol, series, id, recent);
     const rate = winRate(series);
     const label = twinContract(id).label;
 
-    if (id === 'OVER4' || id === 'UNDER5') {
+    if (id === 'OVER3' || id === 'UNDER6') {
         const read = readOverUnder(symbol, digits, digitContract(id)!);
         if (!read) return null;
         return {
