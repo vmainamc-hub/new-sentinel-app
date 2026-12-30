@@ -19,6 +19,7 @@ import {
 import {
     applyResult,
     DEFAULT_RATIO,
+    effectiveStopLoss,
     freshSession,
     nextStake,
     normalizeSettings,
@@ -73,6 +74,8 @@ export type TwinSnapshot = {
     /** The best market for each contract right now. */
     best: TwinRead[];
     signal: TwinRead | null;
+    /** Shown when the stop loss has to be capped to the balance. */
+    warning: string;
 };
 
 const SCAN_MS = 2000;
@@ -104,6 +107,9 @@ export class TwinRunner {
     private searchedAt = 0;
     /** The contract of the last real trade: recovery stays on it when switching is off. */
     private lastId: TwinId | null = null;
+    /** The market that just lost: the next search leaves it out. */
+    private lostSymbol: string | null = null;
+    private startBalance: number | null = null;
     private ratio: Partial<Record<TwinId, number>> = {};
     private blocked = new Map<string, number>();
     private failures = 0;
@@ -163,6 +169,8 @@ export class TwinRunner {
             /* another tool's stop handler must not block Run */
         }
         this.session = freshSession(this.settings);
+        this.startBalance = this.readBalance();
+        this.lostSymbol = null;
         this.running = true;
         this.token += 1;
         this.turn = 0;
@@ -226,6 +234,16 @@ export class TwinRunner {
         this.emit();
     }
 
+    private readBalance(): number | null {
+        const balance = Number(this.stores?.client?.balance);
+        // The store holds '0' until the balance arrives, so 0 counts as unknown; the broker rejects an empty account.
+        return Number.isFinite(balance) && balance > 0 ? balance : null;
+    }
+
+    private stopCheck(stake: number) {
+        return stopReason(this.session, stake, this.settings, this.startBalance);
+    }
+
     private readOne(symbol: string, id: TwinId): TwinRead | null {
         const digits = this.io.feed.getLiveSeries()[symbol];
         const prices = this.io.feed.getLivePrices()[symbol] ?? [];
@@ -245,7 +263,11 @@ export class TwinRunner {
 
     private usable(r: TwinRead) {
         const last = this.io.feed.getLastTickAt(r.symbol);
+        const { recoveryMinScore, recoveryMinRate } = this.settings;
+        const recovering = this.session.toRecover > 0;
         return (
+            r.symbol !== this.lostSymbol &&
+            (!recovering || (r.score >= recoveryMinScore && r.rate * 100 >= recoveryMinRate)) &&
             tradable(r, this.settings.quality) &&
             last !== null &&
             this.io.now() - last <= FRESH_TICK_MS &&
@@ -322,18 +344,17 @@ export class TwinRunner {
             this.emit();
         }
         if (!this.running || this.trading || now < this.cooldownUntil || this.entry) return;
-        const reason = stopReason(
-            this.session,
-            nextStake(this.session, this.settings, this.ratioFor(this.signal?.id)),
-            this.settings
-        );
+        const reason = this.stopCheck(nextStake(this.session, this.settings, this.ratioFor(this.signal?.id)));
         if (reason) return this.stop(reason);
         // A full search reads every market, so it runs at most once a second.
         if (now - this.searchedAt < 1000) return;
         this.searchedAt = now;
         const signal = this.findSignal();
         if (!signal) {
-            this.status = 'Waiting for a market the engines accept';
+            this.status =
+                this.session.toRecover > 0
+                    ? 'Waiting for a market that meets the recovery threshold'
+                    : 'Waiting for a market the engines accept';
             return this.emit();
         }
         this.signal = signal;
@@ -364,7 +385,7 @@ export class TwinRunner {
         if (this.trading) return;
         const contract = twinContract(signal.id);
         const stake = nextStake(this.session, this.settings, this.ratioFor(signal.id));
-        const reason = stopReason(this.session, stake, this.settings);
+        const reason = this.stopCheck(stake);
         if (reason) return this.stop(reason);
         this.trading = true;
         this.entry = null;
@@ -424,14 +445,13 @@ export class TwinRunner {
             this.session = applyResult(this.session, stake, profit, this.settings);
             this.signalRuns += 1;
             this.lastId = signal.id;
+            // After a loss, forget the signal and search again without the market that lost.
+            this.lostSymbol = profit > 0 ? null : signal.symbol;
+            if (this.lostSymbol) this.signal = null;
             this.failures = 0;
             this.status = `${profit > 0 ? 'Won' : 'Lost'} ${contract.label} on ${signal.symbol}`;
             this.cooldownUntil = this.io.now() + COOLDOWN_MS;
-            const after = stopReason(
-                this.session,
-                nextStake(this.session, this.settings, this.ratioFor(signal.id)),
-                this.settings
-            );
+            const after = this.stopCheck(nextStake(this.session, this.settings, this.ratioFor(signal.id)));
             if (after) this.stop(after);
         } catch (e) {
             if (token !== this.token) return;
@@ -452,6 +472,8 @@ export class TwinRunner {
     }
 
     private emit() {
+        const balance = this.running ? this.startBalance : this.readBalance();
+        const { limit, capped } = effectiveStopLoss(this.settings, balance);
         this.snap = {
             settings: this.settings,
             session: this.session,
@@ -462,6 +484,9 @@ export class TwinRunner {
             stake: nextStake(this.session, this.settings, this.ratioFor(this.signal?.id)),
             best: this.best,
             signal: this.signal,
+            warning: capped
+                ? `${this.settings.stopLoss ? 'Your stop loss is more than your balance' : 'Your stop loss is off'}, so it is capped at ${limit.toFixed(2)}. A losing run can still take your whole balance.`
+                : '',
         };
         this.listeners.forEach(l => l());
     }

@@ -20,6 +20,12 @@ export type TwinSettings = {
     quality: Quality;
     riseFallStyle: RiseFallStyle;
     waitForEntry: boolean;
+    /** Extra bar for any trade placed while a loss is being recovered. */
+    recoveryMinScore: number;
+    /** Lowest recent win percentage a recovery trade may have. 0 = off. */
+    recoveryMinRate: number;
+    /** End the run after this many losses in a row. 0 = off. */
+    maxLossStreak: number;
 };
 
 export const DEFAULTS: TwinSettings = {
@@ -40,6 +46,9 @@ export const DEFAULTS: TwinSettings = {
     quality: 'balanced',
     riseFallStyle: 'trend',
     waitForEntry: false,
+    recoveryMinScore: 70,
+    recoveryMinRate: 0,
+    maxLossStreak: 4,
 };
 
 export const MIN_STAKE = 0.35;
@@ -75,6 +84,9 @@ export function normalizeSettings(raw: Partial<TwinSettings> | null | undefined)
         quality: pick(r.quality, ['strong', 'balanced'], 'balanced'),
         riseFallStyle: pick(r.riseFallStyle, ['trend', 'reversal'], 'trend'),
         waitForEntry: !!r.waitForEntry,
+        recoveryMinScore: num(r.recoveryMinScore, DEFAULTS.recoveryMinScore, 0, 100),
+        recoveryMinRate: num(r.recoveryMinRate, DEFAULTS.recoveryMinRate, 0, 100),
+        maxLossStreak: Math.round(num(r.maxLossStreak, DEFAULTS.maxLossStreak, 0, 100)),
     };
 }
 
@@ -82,6 +94,8 @@ export type Session = {
     runs: number;
     wins: number;
     losses: number;
+    /** Losses in a row, reset by a win. */
+    lossStreak: number;
     profit: number;
     toRecover: number;
     /** Split martingale: wins still needed to clear the loss. */
@@ -94,6 +108,7 @@ export const freshSession = (s: TwinSettings): Session => ({
     runs: 0,
     wins: 0,
     losses: 0,
+    lossStreak: 0,
     profit: 0,
     toRecover: 0,
     slicesLeft: s.recoveryRuns,
@@ -123,6 +138,7 @@ export function applyResult(session: Session, stake: number, profit: number, s: 
         runs: session.runs + 1,
         wins: session.wins + (won ? 1 : 0),
         losses: session.losses + (won ? 0 : 1),
+        lossStreak: won ? 0 : session.lossStreak + 1,
         profit: cents(session.profit + profit),
         toRecover,
         slicesLeft,
@@ -130,14 +146,35 @@ export function applyResult(session: Session, stake: number, profit: number, s: 
     };
 }
 
-/** Why the session must end before placing `stake`, or null to carry on. */
-export function stopReason(session: Session, stake: number, s: TwinSettings): string | null {
+/**
+ * The stop loss a run really uses. With a known balance it is never more than that balance, and a stop loss that is off
+ * or larger than the balance is `capped`. An unknown balance (null or 0) leaves the setting as it is.
+ */
+export function effectiveStopLoss(s: TwinSettings, balance: number | null): { limit: number; capped: boolean } {
+    if (balance === null || !(balance > 0)) return { limit: s.stopLoss, capped: false };
+    const capped = s.stopLoss === 0 || s.stopLoss > balance;
+    return { limit: capped ? balance : s.stopLoss, capped };
+}
+
+/** Why the session must end before placing `stake`, or null to carry on. `balance` is the balance when the run began. */
+export function stopReason(
+    session: Session,
+    stake: number,
+    s: TwinSettings,
+    balance: number | null = null
+): string | null {
+    const { limit, capped } = effectiveStopLoss(s, balance);
+    const name = capped ? 'balance limit' : 'stop loss';
     if (s.takeProfit > 0 && session.profit >= s.takeProfit)
         return `Take profit reached (${session.profit.toFixed(2)}).`;
-    if (s.stopLoss > 0 && session.profit <= -s.stopLoss) return `Stop loss reached (${session.profit.toFixed(2)}).`;
+    if (limit > 0 && session.profit <= -limit)
+        return `${capped ? 'Balance limit' : 'Stop loss'} reached (${session.profit.toFixed(2)}).`;
+    if (s.maxLossStreak > 0 && session.lossStreak >= s.maxLossStreak)
+        return `Stopped after ${session.lossStreak} losses in a row.`;
     if (s.maxRuns > 0 && session.runs >= s.maxRuns) return `Max runs reached (${session.runs}).`;
-    if (s.stopBeforeStopLoss && s.stopLoss > 0 && cents(stake - session.profit) > s.stopLoss) {
-        return `Stopped before a ${stake.toFixed(2)} stake could pass the stop loss.`;
+    // A capped limit is always checked before buying: the account cannot cover a stake beyond it.
+    if ((capped || s.stopBeforeStopLoss) && limit > 0 && cents(stake - session.profit) > limit) {
+        return `Stopped before a ${stake.toFixed(2)} stake could pass the ${name}.`;
     }
     return null;
 }

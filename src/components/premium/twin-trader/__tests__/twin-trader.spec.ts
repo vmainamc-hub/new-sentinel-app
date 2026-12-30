@@ -141,7 +141,59 @@ function setup(overrides: Partial<TwinIO> = {}) {
     return { runner, run, bought, pushed };
 }
 
+describe('loss protection', () => {
+    const s = normalizeSettings({ ...DEFAULTS, stopLoss: 0, stopBeforeStopLoss: false });
+
+    it('defaults to a recovery score of 70 and 4 losses in a row, also for settings saved earlier', () => {
+        const old = normalizeSettings({ stake: 1 });
+        expect([old.recoveryMinScore, old.recoveryMinRate, old.maxLossStreak]).toEqual([70, 0, 4]);
+    });
+
+    it('counts losses in a row, resets on a win and stops at the limit', () => {
+        let session = freshSession(s);
+        for (let i = 0; i < 3; i++) session = applyResult(session, 1, -1, s);
+        expect(stopReason(session, 1, s)).toBeNull();
+        expect(applyResult(session, 1, 0.95, s).lossStreak).toBe(0);
+        expect(stopReason(applyResult(session, 1, -1, s), 1, s)).toMatch(/4 losses in a row/);
+    });
+
+    it('never stakes past the balance, even with the stop loss off', () => {
+        const session = { ...freshSession(s), profit: -8 };
+        expect(stopReason(session, 2, s, 10)).toBeNull();
+        expect(stopReason(session, 2.01, s, 10)).toMatch(/balance limit/);
+        expect(stopReason(session, 3, { ...s, stopLoss: 500 }, 10)).toMatch(/balance limit/);
+        expect(stopReason(session, 3, s, null)).toBeNull();
+    });
+});
+
+const loss = async ({ fallback }: { fallback: Record<string, unknown> }) => ({
+    ...fallback,
+    is_sold: 1,
+    status: 'lost',
+    profit: -Number(fallback.buy_price),
+});
+const lenient = { takeProfit: 0, stopLoss: 0, maxRuns: 20, quality: 'balanced' as const, recoveryMinScore: 0 };
+
 describe('runner', () => {
+    it('stops after 4 losses and never buys the market that just lost', async () => {
+        const t = setup({ settle: loss, load: () => lenient });
+        t.runner.start();
+        await t.run(30);
+        expect(t.bought.length).toBe(4);
+        t.bought.slice(1).forEach((b, i) => expect(b.symbol).not.toBe(t.bought[i].symbol));
+        expect(t.runner.getSnapshot().status).toMatch(/losses in a row/);
+    });
+
+    it('buys no recovery trade when nothing meets the recovery threshold', async () => {
+        for (const bar of [{ recoveryMinScore: 100 }, { recoveryMinRate: 100 }]) {
+            const t = setup({ settle: loss, load: () => ({ ...lenient, ...bar }) });
+            t.runner.start();
+            await t.run(30);
+            expect(t.bought.length).toBe(1);
+            expect(t.runner.getSnapshot().status).toMatch(/recovery threshold/);
+        }
+    });
+
     it('trades, shows the contracts in the transactions panel and stops at take profit', async () => {
         const t = setup();
         t.runner.start();

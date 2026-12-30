@@ -201,6 +201,26 @@ const TwinTraderPage = () => {
                         disabled={running}
                         onChange={v => set({ switchWhileRecovering: v })}
                     />
+                    <div className='twin__two'>
+                        <NumberField
+                            label='Recovery min score'
+                            value={s.recoveryMinScore}
+                            disabled={running}
+                            onCommit={v => set({ recoveryMinScore: v })}
+                        />
+                        <NumberField
+                            label='Recovery min win % (0 = off)'
+                            value={s.recoveryMinRate}
+                            disabled={running}
+                            onCommit={v => set({ recoveryMinRate: v })}
+                        />
+                        <NumberField
+                            label='Max losses in a row (0 = off)'
+                            value={s.maxLossStreak}
+                            disabled={running}
+                            onCommit={v => set({ maxLossStreak: v })}
+                        />
+                    </div>
                     <Choice
                         label='Martingale'
                         value={s.martingale}
@@ -251,6 +271,11 @@ const TwinTraderPage = () => {
                             onCommit={v => set({ stopLoss: v })}
                         />
                     </div>
+                    {snap.warning && (
+                        <p className='twin__error' role='alert'>
+                            {snap.warning}
+                        </p>
+                    )}
                     <Check
                         label='Stop before exceeding stop loss'
                         checked={s.stopBeforeStopLoss}

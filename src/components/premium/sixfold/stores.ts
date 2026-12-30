@@ -16,7 +16,7 @@ export interface RunPanelLike {
 
 export interface RunnerStores {
     /** Account currency source (same one Auto Trades reads). Falls back to USD when unavailable. */
-    client?: { currency?: string };
+    client?: { currency?: string; balance?: string | number };
     run_panel: RunPanelLike;
     summary_card: { onBotContractEvent: (data: Loose) => void };
     transactions: { pushTransaction: (data: Loose) => void };
