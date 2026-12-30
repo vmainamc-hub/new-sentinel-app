@@ -204,8 +204,8 @@ const TwinTraderPage = () => {
                     />
                     <Check
                         label='Switch contracts while recovering'
-                        checked={s.switchWhileRecovering}
-                        disabled={running}
+                        checked={s.fairTurns || s.switchWhileRecovering}
+                        disabled={running || s.fairTurns}
                         onChange={v => set({ switchWhileRecovering: v })}
                     />
                     <div className='twin__two'>

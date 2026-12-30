@@ -200,6 +200,15 @@ describe('runner', () => {
         process.stdout.write(`COUNTS ${JSON.stringify(counts)}\n`);
     }, 120000);
 
+    it('moves recovery to another contract when taking turns, and stays put when not', async () => {
+        for (const fairTurns of [true, false]) {
+            const t = setup({ settle: loss, load: () => ({ ...lenient, fairTurns }) });
+            t.runner.start();
+            await t.run(30);
+            expect(new Set(t.bought.map(b => b.contract_type)).size > 1).toBe(fairTurns);
+        }
+    });
+
     it('stops after 4 losses and never buys the market that just lost', async () => {
         const t = setup({ settle: loss, load: () => lenient });
         t.runner.start();

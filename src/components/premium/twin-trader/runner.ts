@@ -286,8 +286,10 @@ export class TwinRunner {
     /** The contracts to try this turn, in preference order. */
     private queue(): TwinId[] {
         const list = this.settings.contracts;
-        // While recovering with switching off, stay on the contract that lost.
-        if (this.session.toRecover > 0 && !this.settings.switchWhileRecovering && this.lastId) return [this.lastId];
+        // While recovering with switching off, stay on the contract that lost. Taking turns always switches: otherwise one
+        // losing contract holds the run and the others (above all Over 4 / Under 5) never trade.
+        const { switchWhileRecovering, fairTurns } = this.settings;
+        if (this.session.toRecover > 0 && !switchWhileRecovering && !fairTurns && this.lastId) return [this.lastId];
         const start =
             this.settings.switching === 'random' ? Math.floor(this.io.random() * list.length) : this.turn % list.length;
         const rotated = list.map((_, i) => list[(start + i) % list.length]);
