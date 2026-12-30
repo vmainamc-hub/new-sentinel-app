@@ -863,7 +863,7 @@
       "name": "96. Only Ups + Only Downs Pair",
       "file": "Ups_Downs_Pair.xml",
       "asset": "uploads/apex-sentinel/only-ups-only-downs-pair.xml",
-      "description": "Volatility 100. Buys Only Ups and Only Downs together for 2 ticks. A winner moves to 3 ticks; both losing returns to 2. Stops after a 3 tick win. Stake 0.50 per side, STOP LOSS 10. Both sides often lose; test on demo first.",
+      "description": "Volatility 100, 2 ticks. Buys Only Ups and Only Downs together every round. Split martingale: losses are spread over about SPLIT PARTS winning rounds (default 3). Stake 0.50 per side, TAKE PROFIT 5, STOP LOSS 20. Recovery is not guaranteed; test on demo first.",
       "emoji": "FREE BOT",
       "priority": 96
     }
