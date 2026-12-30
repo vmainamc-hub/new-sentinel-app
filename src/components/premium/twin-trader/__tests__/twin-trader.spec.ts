@@ -1,0 +1,168 @@
+import { compareReads, MIN_TICKS, outcomeSeries, readTwin, TWIN_CONTRACTS, type TwinRead } from '../engine';
+import { applyResult, DEFAULTS, freshSession, nextStake, normalizeSettings, stopReason } from '../money';
+import { type TwinIO, TwinRunner } from '../runner';
+
+const rng = (seed: number) => () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+};
+const market = (seed: number, n = 2000) => {
+    const r = rng(seed);
+    let price = 1000;
+    const prices = Array.from({ length: n }, () => Math.round((price += r() - 0.5) * 100) / 100);
+    const digits = Array.from({ length: n }, () => Math.floor(r() * 10));
+    return { prices, digits };
+};
+
+describe('engine', () => {
+    it('reads all six contracts on enough ticks, and none on too few', () => {
+        const m = market(1);
+        TWIN_CONTRACTS.forEach(c => {
+            const read = readTwin('R_10', m.digits, m.prices, c.id)!;
+            expect(read.label).toBe(c.label);
+            expect(read.layers.length).toBeGreaterThan(1);
+            expect(read.score).toBeGreaterThanOrEqual(0);
+            expect(read.score).toBeLessThanOrEqual(100);
+            expect(readTwin('R_10', m.digits.slice(0, MIN_TICKS - 1), m.prices, c.id)).toBeNull();
+        });
+    });
+
+    it('encodes wins as 0 and losses as 9, with a flat price losing both ways', () => {
+        expect(outcomeSeries('RISE', [], [1, 2, 2, 1])).toEqual([0, 9, 9]);
+        expect(outcomeSeries('FALL', [], [1, 2, 2, 1])).toEqual([9, 9, 0]);
+        expect(outcomeSeries('OVER4', [4, 5], [])).toEqual([9, 0]);
+        expect(outcomeSeries('UNDER5', [4, 5], [])).toEqual([0, 9]);
+        expect(outcomeSeries('EVEN', [4, 5], [])).toEqual([0, 9]);
+    });
+
+    it('never ranks a vetoed read above an accepted one', () => {
+        const base = { rate: 0.5, layers: [], vetoReason: '' } as unknown as TwinRead;
+        const list = [
+            { ...base, tier: null, score: 99 },
+            { ...base, tier: 'BEST' as const, score: 10 },
+        ].sort(compareReads);
+        expect(list[0].tier).toBe('BEST');
+    });
+});
+
+describe('money', () => {
+    const s = normalizeSettings(DEFAULTS);
+
+    it('splits a loss over the recovery runs, or recovers it in one with normal martingale', () => {
+        const lost = applyResult(freshSession(s), 3, -3, s);
+        expect(nextStake(lost, s, 1)).toBe(1);
+        expect(nextStake(lost, { ...s, martingale: 'normal' }, 1)).toBe(3);
+        expect(nextStake(lost, { ...s, martingale: 'normal', maxStake: 2 }, 1)).toBe(2);
+    });
+
+    it('clears the debt after the split wins', () => {
+        let session = applyResult(freshSession(s), 3, -3, s);
+        for (let i = 0; i < 3; i++)
+            session = applyResult(session, nextStake(session, s, 1), nextStake(session, s, 1), s);
+        expect(session.toRecover).toBe(0);
+        expect(nextStake(session, s, 1)).toBe(s.stake);
+    });
+
+    it('stops before a stake could pass the stop loss', () => {
+        const session = { ...freshSession(s), profit: -8 };
+        expect(stopReason(session, 3, s)).toMatch(/Stopped before/);
+        expect(stopReason(session, 1, s)).toBeNull();
+    });
+
+    it('compounds only on a win', () => {
+        const c = { ...s, compound: true };
+        const won = applyResult(freshSession(c), 1, 0.95, c);
+        expect(nextStake(won, c)).toBe(1.95);
+        expect(applyResult(won, 1.95, -1.95, c).compoundStake).toBe(0);
+    });
+});
+
+const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+
+function setup(overrides: Partial<TwinIO> = {}) {
+    let now = 1_000_000;
+    const markets = Object.fromEntries(Array.from({ length: 18 }, (_, i) => [`M${i}`, market(i + 7)]));
+    const series = Object.fromEntries(Object.entries(markets).map(([k, m]) => [k, m.digits]));
+    const prices = Object.fromEntries(Object.entries(markets).map(([k, m]) => [k, m.prices]));
+    const bought: Array<Record<string, unknown>> = [];
+    const pushed: unknown[] = [];
+    const io: TwinIO = {
+        feed: {
+            isLive: () => true,
+            connect: () => {},
+            getLiveSeries: () => series,
+            getLivePrices: () => prices,
+            getLastTickAt: () => now,
+            isOffered: () => null,
+        },
+        symbols: Object.keys(markets),
+        buy: async ({ parameters, price }) => {
+            bought.push(parameters);
+            return { contract_id: bought.length, transaction_id: bought.length, buy_price: price };
+        },
+        settle: async ({ fallback }) => ({ ...fallback, is_sold: 1, status: 'won', profit: 0.47, payout: 0.97 }),
+        isAuthorized: () => true,
+        afterStop: () => {},
+        now: () => now,
+        random: () => 0,
+        load: () => ({ takeProfit: 1, maxRuns: 10 }),
+        save: () => {},
+        ...overrides,
+    };
+    const runner = new TwinRunner(io);
+    const dashboard = {
+        active_trading_module: null as string | null,
+        setActiveTradingModule: (v: string | null) => (dashboard.active_trading_module = v),
+        registerTradingStopHandler: () => {},
+        unregisterTradingStopHandler: () => {},
+        stopActiveTradingModule: () => {},
+    };
+    runner.attach({
+        dashboard,
+        transactions: { pushTransaction: d => pushed.push(d) },
+        summary_card: { onBotContractEvent: () => {} },
+        run_panel: {
+            is_contract_buying_in_progress: false,
+            setIsRunning: () => {},
+            setRunId: () => {},
+            toggleDrawer: () => {},
+            onBotContractEvent: () => {},
+        },
+    });
+    const run = async (steps: number) => {
+        for (let i = 0; i < steps && runner.isRunning(); i++) {
+            now += 2500;
+            runner.tick();
+            await flush();
+        }
+    };
+    return { runner, run, bought, pushed };
+}
+
+describe('runner', () => {
+    it('trades, shows the contracts in the transactions panel and stops at take profit', async () => {
+        const t = setup();
+        t.runner.start();
+        await t.run(10);
+        expect(t.bought.length).toBe(3);
+        expect(t.pushed.length).toBeGreaterThanOrEqual(3);
+        expect(t.runner.isRunning()).toBe(false);
+        expect(t.runner.getSnapshot().status).toMatch(/Take profit/);
+    });
+
+    it('stops, and does not buy again, when a result is never confirmed', async () => {
+        const t = setup({ settle: async ({ fallback }) => ({ ...fallback, status: 'open' }) });
+        t.runner.start();
+        await t.run(10);
+        expect(t.bought.length).toBe(1);
+        expect(t.runner.isRunning()).toBe(false);
+    });
+
+    it('will not start when logged out', () => {
+        const t = setup({ isAuthorized: () => false });
+        t.runner.start();
+        expect(t.runner.isRunning()).toBe(false);
+    });
+});

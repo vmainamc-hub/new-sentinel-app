@@ -80,13 +80,15 @@ const Bot93Bridge = lazy(() => import('./hub360/Bot93Bridge'));
 const SixfoldBridge = lazy(() => import('./sixfold/sixfold-bridge'));
 // Sixfold is the fused tool (it absorbed Vanguard): it watches every market (Volatility, 1s Volatility and Jump indices).
 const DTraderPage = lazy(() => import('./dtrader/DTraderPage'));
+const TwinTraderPage = lazy(() => import('./twin-trader/TwinTraderPage'));
+const TwinTraderBridge = lazy(() => import('./twin-trader/twin-trader-bridge'));
 // Manual Trader: Deriv's own DTrader frontend, built from the db-traders repo and served from /dtrader-app/ in an iframe.
 const ManualTraderPage = lazy(() => import('./manual-trader/ManualTraderPage'));
 
 const validSections: PremiumSection[] = [
     'dashboard', 'bot_ideas', 'quick_bot', 'bot_builder', 'free_bots', 'signal_ai', 'auto_trader', 'sentinel_ai',
     'manual_trading', 'manual_trader', 'bulk_trader', 'batch_trader', 'copy_trading', 'speedbot', 'calculator', 'pro_ai', 'analysis_tools',
-    'analysis_hub', 'charts', 'tradingview', 'dtrader', 'ai_bots', 'digits_analysis', 'quant_intel', 'sixfold', 'ai_intel',
+    'analysis_hub', 'charts', 'tradingview', 'dtrader', 'ai_bots', 'digits_analysis', 'quant_intel', 'sixfold', 'ai_intel', 'twin_trader',
     'overlord', 'elite_prime', 'signal_tools',
 ];
 
@@ -253,6 +255,7 @@ const PremiumLayout = observer(() => {
             case 'digits_analysis': return <DigitsAnalysisPage openBotBuilder={openBotBuilder} />;
             case 'quant_intel': return <Suspense fallback={<PremiumLoader />}><QuantIntelPage /></Suspense>;
             case 'sixfold': return <Suspense fallback={<PremiumLoader />}><SixfoldPage /></Suspense>;
+            case 'twin_trader': return <Suspense fallback={<PremiumLoader />}><TwinTraderPage /></Suspense>;
             case 'ai_intel': return <Suspense fallback={<PremiumLoader />}><AiIntelPage /></Suspense>;
             // Overlord Pro, Elite Prime and Signal Tools stay mounted once opened (see Hub360Host), so they are not rendered here.
             case 'overlord':
@@ -280,6 +283,7 @@ const PremiumLayout = observer(() => {
         <GlobalContractBridge />
         <Suspense fallback={null}><SentinelAiBridge /></Suspense>
         <Suspense fallback={null}><SixfoldBridge /></Suspense>
+        <Suspense fallback={null}><TwinTraderBridge /></Suspense>
         <Suspense fallback={null}><AiIntelBridge /></Suspense>
         <Suspense fallback={null}><Bot93Bridge openBotBuilder={openBotBuilder} /></Suspense>
         <PremiumHeader active={section} navigation={customization.navigation} onChange={changeSection} />

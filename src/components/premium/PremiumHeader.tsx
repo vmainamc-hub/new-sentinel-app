@@ -29,6 +29,7 @@ const NAV_ICONS: Partial<Record<PremiumSection, typeof HomeIcon>> = {
     digits_analysis: SearchIcon,
     quant_intel: PulseIcon,
     sixfold: PulseIcon,
+    twin_trader: BoltIcon,
     ai_intel: SearchIcon,
     elite_prime: RobotIcon,
     overlord: BoltIcon,

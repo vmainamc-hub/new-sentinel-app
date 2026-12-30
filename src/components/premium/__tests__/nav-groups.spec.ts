@@ -10,7 +10,7 @@ const ZENITH: PremiumSection[] = [
 describe('AI Hub navigation group', () => {
     it('is named AI Hub and holds the three engines (Vanguard was fused into Sixfold)', () => {
         expect(NAV_GROUPS[0].label).toBe('AI Hub');
-        expect(NAV_GROUPS[0].members).toEqual(['sentinel_ai', 'sixfold', 'ai_intel']);
+        expect(NAV_GROUPS[0].members).toEqual(['sentinel_ai', 'sixfold', 'ai_intel', 'twin_trader']);
     });
 
     it('replaces the four buttons with one group button in the first member slot', () => {

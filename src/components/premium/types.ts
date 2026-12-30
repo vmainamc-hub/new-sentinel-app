@@ -24,6 +24,7 @@ export type PremiumSection =
     | 'digits_analysis'
     | 'quant_intel'
     | 'sixfold'
+    | 'twin_trader'
     | 'ai_intel'
     | 'overlord'
     | 'elite_prime'
