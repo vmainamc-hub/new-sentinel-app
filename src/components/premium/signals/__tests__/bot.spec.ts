@@ -1,0 +1,140 @@
+import fs from 'fs';
+import path from 'path';
+import { configureSignalBot, SIGNAL_BOTS } from '../bot';
+import { canLoad } from '../model';
+
+const read = (id: string) =>
+    fs.readFileSync(path.join(process.cwd(), `public/free-bots/uploads/apex-sentinel/${id}.xml`), 'utf8');
+
+const kid = (e: Element, tag: string, name?: string) =>
+    Array.from(e.children).find(c => c.localName === tag && (!name || c.getAttribute('name') === name))!;
+
+/** Runs the bot's own blocks against scripted results, so its stakes, barriers and stops are what the XML does. */
+function play(xml: string, wins: boolean[], digit = 5) {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const top = Array.from(doc.documentElement.children);
+    const vars: Record<string, number> = {};
+    const trades: Array<{ type: string; stake: number; barrier: number }> = [];
+    let profit = 0;
+    let total = 0;
+    let again = false;
+    let bought = '';
+    const field = (b: Element, n: string) => kid(b, 'field', n).textContent!;
+    const input = (b: Element, n: string): any => value(kid(kid(b, 'value', n), 'block')); // eslint-disable-line
+    const value = (b: Element): any => {
+        // eslint-disable-line
+        const type = b.getAttribute('type');
+        if (type === 'math_number') return Number(field(b, 'NUM'));
+        if (type === 'variables_get') return vars[field(b, 'VAR')];
+        if (type === 'total_profit') return total;
+        if (type === 'read_details') return profit;
+        if (type === 'lastDigitList') return [digit];
+        if (type === 'lists_getIndex') return input(b, 'VALUE').at(-1);
+        if (type === 'text') return field(b, 'TEXT');
+        if (type === 'math_round') return Math.ceil(input(b, 'NUM') - 1e-9);
+        const a = input(b, 'A');
+        const c = input(b, 'B');
+        const op = field(b, 'OP');
+        const ops: Record<string, unknown> = {
+            ADD: a + c,
+            MINUS: a - c,
+            MULTIPLY: a * c,
+            DIVIDE: a / c,
+            LT: a < c,
+            GTE: a >= c,
+            EQ: a === c,
+            AND: a && c,
+            OR: a || c,
+        };
+        if (!(op in ops)) throw new Error(`unknown ${type} ${op}`);
+        return ops[op];
+    };
+    const run = (b: Element | undefined) => {
+        for (let n = b; n; n = kid(n, 'next') && kid(kid(n, 'next'), 'block')) {
+            const type = n.getAttribute('type');
+            const body = (name: string) => kid(n!, 'statement', name) && kid(kid(n!, 'statement', name), 'block');
+            if (type === 'variables_set') vars[field(n, 'VAR')] = input(n, 'VALUE');
+            else if (type === 'controls_if') run(body(input(n, 'IF0') ? 'DO0' : 'ELSE'));
+            else if (type === 'purchase') bought = field(n, 'PURCHASE_LIST');
+            else if (type === 'trade_again') again = true;
+            else if (type !== 'text_print') throw new Error(`unknown block ${type}`);
+        }
+    };
+    const section = (type: string, name: string) => {
+        const block = top.find(b => b.getAttribute('type') === type)!;
+        return kid(kid(block, 'statement', name), 'block');
+    };
+    run(section('trade_definition', 'INITIALIZATION'));
+    for (const won of wins) {
+        bought = '';
+        run(section('before_purchase', 'BEFOREPURCHASE_STACK'));
+        if (!bought) break;
+        const stake = vars.Stake;
+        trades.push({ type: bought, stake, barrier: vars.Prediction });
+        profit = Math.round((won ? stake * 0.6 : -stake) * 100) / 100;
+        total = Math.round((total + profit) * 100) / 100;
+        again = false;
+        run(section('after_purchase', 'AFTERPURCHASE_STACK'));
+        if (!again) break;
+    }
+    return { trades, total, vars };
+}
+
+const cases = [
+    { side: 'OVER' as const, barrier: 1, type: 'DIGITOVER', recovery: 3 },
+    { side: 'UNDER' as const, barrier: 8, type: 'DIGITUNDER', recovery: 6 },
+];
+
+describe.each(cases)('$side signal bot', ({ side, barrier, type, recovery }) => {
+    const xml = configureSignalBot(read(SIGNAL_BOTS[side].id), {
+        symbol: '1HZ10V',
+        side,
+        barrier,
+        entryDigit: 5,
+        stake: 1,
+    });
+
+    it('takes the signal, recovers on the recovery barrier and returns to the signal', () => {
+        const { trades, total } = play(xml, [false, false, true, true, true, true]);
+        expect(trades.map(t => t.barrier)).toEqual([barrier, recovery, recovery, recovery, recovery, barrier]);
+        expect(trades.every(t => t.type === type)).toBe(true);
+        expect(trades[0].stake).toBe(1);
+        expect(trades[2].stake).toBe(trades[3].stake);
+        expect(total).toBeGreaterThan(0);
+        expect(xml).toContain('1HZ10V');
+    });
+
+    it('never loses more than the stop loss, and stops at take profit', () => {
+        const losing = play(xml, Array(30).fill(false));
+        expect(losing.total).toBeGreaterThanOrEqual(-10);
+        expect(losing.trades.length).toBeLessThan(8);
+        const winning = play(xml, Array(30).fill(true));
+        expect(winning.total).toBeGreaterThanOrEqual(5);
+        expect(winning.trades.length).toBeLessThan(12);
+    });
+
+    it('waits for the entry digit', () => {
+        expect(play(xml, [true], 4).trades).toHaveLength(0);
+    });
+});
+
+describe('canLoad', () => {
+    it('loads every state except blocked or vetoed ones', () => {
+        (['ready', 'signal', 'forming', 'near', 'watch'] as const).forEach(state =>
+            expect(canLoad({ state, vetoed: false })).toBe(true)
+        );
+        expect(canLoad({ state: 'blocked', vetoed: false })).toBe(false);
+        expect(canLoad({ state: 'signal', vetoed: true })).toBe(false);
+    });
+});
+
+it('keeps an Over 3 signal as Over 3', () => {
+    const xml = configureSignalBot(read(SIGNAL_BOTS.OVER.id), {
+        symbol: 'R_10',
+        side: 'OVER',
+        barrier: 3,
+        entryDigit: null,
+        stake: 1,
+    });
+    expect(play(xml, [true]).trades[0]).toMatchObject({ type: 'DIGITOVER', barrier: 3 });
+});

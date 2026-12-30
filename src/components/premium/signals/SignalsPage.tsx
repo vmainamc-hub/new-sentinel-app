@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from '@/hooks/useStore';
+import { loadSignalBot, SIGNAL_BOTS } from './bot';
 import { engine, oneShot } from './engine';
-import { type CardState, type Cell, isSignal, type MarketCard, MIN_ANALYSIS_TICKS, RECENT_TICKS } from './model';
+import {
+    canLoad,
+    type CardState,
+    type Cell,
+    isSignal,
+    type MarketCard,
+    MIN_ANALYSIS_TICKS,
+    RECENT_TICKS,
+} from './model';
 import { MIN_STAKE } from './one-shot';
 import './signals.scss';
 
@@ -116,11 +125,12 @@ type CardProps = {
     open: boolean;
     onOpen: () => void;
     onTrade: (cell: Cell) => void;
+    onLoad: (cell: Cell) => void;
     armed: boolean;
     busy: boolean;
 };
 
-const Card = ({ card, open, onOpen, onTrade, armed, busy }: CardProps) => {
+const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy }: CardProps) => {
     const lead = card.lead;
     const state = stateOf(card);
     return (
@@ -160,9 +170,15 @@ const Card = ({ card, open, onOpen, onTrade, armed, busy }: CardProps) => {
                         <button type='button' className='sg__trade' disabled={busy} onClick={() => onTrade(lead)}>
                             {armed ? `Waiting for ${lead.entryDigit}…` : `Trade on digit ${lead.entryDigit} →`}
                         </button>
+                    ) : null}
+                    {canLoad(lead) ? (
+                        <button type='button' className='sg__trade' onClick={() => onLoad(lead)}>
+                            Load bot: {lead.label}, recover {lead.side === 'OVER' ? 'Over' : 'Under'}{' '}
+                            {SIGNAL_BOTS[lead.side].recovery}
+                        </button>
                     ) : (
                         <button type='button' className='sg__trade' disabled>
-                            Not tradable yet
+                            Blocked: cannot load
                         </button>
                     )}
                 </div>
@@ -179,7 +195,7 @@ const Card = ({ card, open, onOpen, onTrade, armed, busy }: CardProps) => {
     );
 };
 
-const SignalsPage = () => {
+const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
     const store = useStore();
     const snap = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
     const trade = useSyncExternalStore(oneShot.subscribe, oneShot.getSnapshot);
@@ -187,6 +203,7 @@ const SignalsPage = () => {
     const [side, setSide] = useState<'BOTH' | 'OVER' | 'UNDER'>('BOTH');
     const [strongest, setStrongest] = useState(false);
     const [open, setOpen] = useState<string | null>(null);
+    const [loadError, setLoadError] = useState('');
     const [stake, setStake] = useState(() => read(STAKE_KEY) ?? '0.35');
     const [sound, setSound] = useState(() => read(SOUND_KEY) === 'on');
     const heard = useRef(snap.signalCount);
@@ -222,6 +239,20 @@ const SignalsPage = () => {
             entryDigit: cell.entryDigit!,
             stake: Number(stake),
         });
+
+    const onLoad = (card: MarketCard) => (cell: Cell) => {
+        setLoadError('');
+        loadSignalBot(
+            {
+                symbol: card.symbol,
+                side: cell.side,
+                barrier: cell.barrier,
+                entryDigit: cell.entryDigit,
+                stake: Number(stake),
+            },
+            openBotBuilder
+        ).catch(e => setLoadError(e instanceof Error ? e.message : 'The bot could not be loaded.'));
+    };
 
     return (
         <section className='sg'>
@@ -293,6 +324,12 @@ const SignalsPage = () => {
                 </div>
             )}
 
+            {loadError && (
+                <div className='sg__notice sg__notice--error' role='alert'>
+                    <span>{loadError}</span>
+                </div>
+            )}
+
             {shown.length ? (
                 <div className='sg__grid'>
                     {shown.map(card => (
@@ -302,6 +339,7 @@ const SignalsPage = () => {
                             open={open === card.symbol}
                             onOpen={() => setOpen(open === card.symbol ? null : card.symbol)}
                             onTrade={onTrade(card)}
+                            onLoad={onLoad(card)}
                             armed={trade.phase === 'armed' && trade.order?.symbol === card.symbol}
                             busy={trade.phase === 'buying'}
                         />

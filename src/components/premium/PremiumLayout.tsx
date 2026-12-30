@@ -257,7 +257,7 @@ const PremiumLayout = observer(() => {
             case 'quant_intel': return <Suspense fallback={<PremiumLoader />}><QuantIntelPage /></Suspense>;
             case 'sixfold': return <Suspense fallback={<PremiumLoader />}><SixfoldPage /></Suspense>;
             case 'twin_trader': return <Suspense fallback={<PremiumLoader />}><TwinTraderPage /></Suspense>;
-            case 'sentinel_signals': return <Suspense fallback={<PremiumLoader />}><SignalsPage /></Suspense>;
+            case 'sentinel_signals': return <Suspense fallback={<PremiumLoader />}><SignalsPage openBotBuilder={openBotBuilder} /></Suspense>;
             case 'ai_intel': return <Suspense fallback={<PremiumLoader />}><AiIntelPage /></Suspense>;
             // Overlord Pro, Elite Prime and Signal Tools stay mounted once opened (see Hub360Host), so they are not rendered here.
             case 'overlord':

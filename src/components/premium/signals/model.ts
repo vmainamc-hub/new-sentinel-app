@@ -25,6 +25,8 @@ export type Cell = {
     /** What a fair digit feed gives the contract, 0–100. */
     fair: number;
     blockers: string[];
+    /** Hard-stopped by the analysis, whatever its state says. */
+    vetoed: boolean;
 };
 
 export type MarketCard = {
@@ -41,6 +43,9 @@ export const RECENT_TICKS = 40;
 export const MIN_ANALYSIS_TICKS = 400;
 
 export const isSignal = (state: CardState) => state === 'ready' || state === 'signal';
+
+/** Any signal can be loaded into a bot unless the analysis has blocked it. */
+export const canLoad = (cell: Pick<Cell, 'state' | 'vetoed'>) => cell.state !== 'blocked' && !cell.vetoed;
 
 export function recentShare(digits: number[], winners: number[], n = RECENT_TICKS): number | null {
     const last = digits.slice(-n);
@@ -100,6 +105,12 @@ function toCell(entry: RankEntry, digits: number[]): Cell {
         recent: recentShare(digits, c.contract.winners),
         fair: c.contract.winners.length * 10,
         blockers: readableReasons(blockers),
+        vetoed: Boolean(
+            c.blocked ||
+            decision?.verdict === 'BLOCKED' ||
+            (c as { clearance?: { state?: string } }).clearance?.state === 'BLOCKED' ||
+            (c.dangerComposition?.total ?? 0) > 45
+        ),
     };
 }
 
