@@ -138,7 +138,17 @@ function setup(overrides: Partial<TwinIO> = {}) {
             await flush();
         }
     };
-    return { runner, run, bought, pushed };
+    /** Every market prints 100 new ticks. */
+    const move = (next: () => number) =>
+        Object.keys(series).forEach(k => {
+            for (let i = 0; i < 100; i++) {
+                series[k].push(Math.floor(next() * 10));
+                prices[k].push(Math.round((prices[k][prices[k].length - 1] + next() - 0.5) * 100) / 100);
+            }
+            series[k].splice(0, 100);
+            prices[k].splice(0, 100);
+        });
+    return { runner, run, bought, pushed, move };
 }
 
 describe('loss protection', () => {
@@ -175,6 +185,21 @@ const loss = async ({ fallback }: { fallback: Record<string, unknown> }) => ({
 const lenient = { takeProfit: 0, stopLoss: 0, maxRuns: 20, quality: 'balanced' as const, recoveryMinScore: 0 };
 
 describe('runner', () => {
+    it('still trades every contract when some only qualify now and then', async () => {
+        const t = setup({
+            load: () => ({ takeProfit: 0, stopLoss: 0, maxRuns: 24, runsPerSignal: 1 }),
+        });
+        const next = rng(99);
+        t.runner.start();
+        for (let step = 0; step < 300 && t.runner.isRunning(); step++) {
+            t.move(next);
+            await t.run(1);
+        }
+        const { counts } = t.runner.getSnapshot();
+        expect(Object.keys(counts).sort()).toEqual([...TWIN_CONTRACTS.map(c => c.id)].sort());
+        process.stdout.write(`COUNTS ${JSON.stringify(counts)}\n`);
+    }, 120000);
+
     it('stops after 4 losses and never buys the market that just lost', async () => {
         const t = setup({ settle: loss, load: () => lenient });
         t.runner.start();

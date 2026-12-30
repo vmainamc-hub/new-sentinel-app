@@ -76,6 +76,8 @@ export type TwinSnapshot = {
     signal: TwinRead | null;
     /** Shown when the stop loss has to be capped to the balance. */
     warning: string;
+    /** Settled trades per contract in this run. */
+    counts: Partial<Record<TwinId, number>>;
 };
 
 const SCAN_MS = 2000;
@@ -83,6 +85,8 @@ const FRESH_TICK_MS = 5000;
 const ENTRY_WAIT_TICKS = 20;
 const BLOCK_MS = 60_000;
 const COOLDOWN_MS = 1000;
+/** How long the contracts that are due are waited for before another may go. */
+export const TURN_WAIT_MS = 30_000;
 
 export class TwinRunner {
     private stores: RunnerStores | null = null;
@@ -110,6 +114,8 @@ export class TwinRunner {
     /** The market that just lost: the next search leaves it out. */
     private lostSymbol: string | null = null;
     private startBalance: number | null = null;
+    private counts: Partial<Record<TwinId, number>> = {};
+    private dueSince: number | null = null;
     private ratio: Partial<Record<TwinId, number>> = {};
     private blocked = new Map<string, number>();
     private failures = 0;
@@ -171,6 +177,8 @@ export class TwinRunner {
         this.session = freshSession(this.settings);
         this.startBalance = this.readBalance();
         this.lostSymbol = null;
+        this.counts = {};
+        this.dueSince = null;
         this.running = true;
         this.token += 1;
         this.turn = 0;
@@ -282,7 +290,13 @@ export class TwinRunner {
         if (this.session.toRecover > 0 && !this.settings.switchWhileRecovering && this.lastId) return [this.lastId];
         const start =
             this.settings.switching === 'random' ? Math.floor(this.io.random() * list.length) : this.turn % list.length;
-        return list.map((_, i) => list[(start + i) % list.length]);
+        const rotated = list.map((_, i) => list[(start + i) % list.length]);
+        // The sort is stable, so equal counts keep the rotation order.
+        return this.settings.fairTurns ? rotated.sort((a, b) => this.count(a) - this.count(b)) : rotated;
+    }
+
+    private count(id: TwinId) {
+        return this.counts[id] ?? 0;
     }
 
     private findSignal(): TwinRead | null {
@@ -292,7 +306,13 @@ export class TwinRunner {
             const again = this.readOne(this.signal!.symbol, this.signal!.id);
             if (again && this.usable(again)) return again;
         }
-        for (const id of this.queue()) {
+        const queue = this.queue();
+        // Recovery never waits for a turn: it takes the first contract that meets the recovery bar.
+        const waiting = this.settings.fairTurns && !(this.session.toRecover > 0);
+        if (waiting) this.dueSince ??= this.io.now();
+        const holding = waiting && this.io.now() - this.dueSince! < TURN_WAIT_MS;
+        for (const id of queue) {
+            if (holding && this.count(id) > this.count(queue[0])) break;
             const found = this.readsFor(id).find(r => this.usable(r));
             if (found) {
                 this.turn = this.settings.contracts.indexOf(id) + 1;
@@ -445,6 +465,8 @@ export class TwinRunner {
             this.session = applyResult(this.session, stake, profit, this.settings);
             this.signalRuns += 1;
             this.lastId = signal.id;
+            this.counts = { ...this.counts, [signal.id]: this.count(signal.id) + 1 };
+            this.dueSince = null;
             // After a loss, forget the signal and search again without the market that lost.
             this.lostSymbol = profit > 0 ? null : signal.symbol;
             if (this.lostSymbol) this.signal = null;
@@ -484,6 +506,7 @@ export class TwinRunner {
             stake: nextStake(this.session, this.settings, this.ratioFor(this.signal?.id)),
             best: this.best,
             signal: this.signal,
+            counts: this.counts,
             warning: capped
                 ? `${this.settings.stopLoss ? 'Your stop loss is more than your balance' : 'Your stop loss is off'}, so it is capped at ${limit.toFixed(2)}. A losing run can still take your whole balance.`
                 : '',

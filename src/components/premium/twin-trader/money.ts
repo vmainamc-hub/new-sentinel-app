@@ -26,6 +26,8 @@ export type TwinSettings = {
     recoveryMinRate: number;
     /** End the run after this many losses in a row. 0 = off. */
     maxLossStreak: number;
+    /** The contract traded least goes first, and is waited for before another takes its turn. */
+    fairTurns: boolean;
 };
 
 export const DEFAULTS: TwinSettings = {
@@ -49,6 +51,7 @@ export const DEFAULTS: TwinSettings = {
     recoveryMinScore: 70,
     recoveryMinRate: 0,
     maxLossStreak: 4,
+    fairTurns: true,
 };
 
 export const MIN_STAKE = 0.35;
@@ -84,6 +87,7 @@ export function normalizeSettings(raw: Partial<TwinSettings> | null | undefined)
         quality: pick(r.quality, ['strong', 'balanced'], 'balanced'),
         riseFallStyle: pick(r.riseFallStyle, ['trend', 'reversal'], 'trend'),
         waitForEntry: !!r.waitForEntry,
+        fairTurns: !!r.fairTurns,
         recoveryMinScore: num(r.recoveryMinScore, DEFAULTS.recoveryMinScore, 0, 100),
         recoveryMinRate: num(r.recoveryMinRate, DEFAULTS.recoveryMinRate, 0, 100),
         maxLossStreak: Math.round(num(r.maxLossStreak, DEFAULTS.maxLossStreak, 0, 100)),

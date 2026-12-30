@@ -137,6 +137,7 @@ const TwinTraderPage = () => {
                                     }
                                 >
                                     {c.label}
+                                    {snap.counts[c.id] ? ` · ${snap.counts[c.id]}` : ''}
                                 </button>
                             );
                         })}
@@ -150,6 +151,12 @@ const TwinTraderPage = () => {
                             ['random', 'Random'],
                             ['order', 'In order'],
                         ]}
+                    />
+                    <Check
+                        label='Give every contract its turn'
+                        checked={s.fairTurns}
+                        disabled={running}
+                        onChange={v => set({ fairTurns: v })}
                     />
                     <Choice
                         label='Analyse'
