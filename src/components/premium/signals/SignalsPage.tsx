@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from '@/hooks/useStore';
-import { loadSignalBot, SIGNAL_BOTS } from './bot';
+import { loadSignalBot, SIGNAL_BOTS, type SignalBotId } from './bot';
 import { engine, oneShot } from './engine';
 import {
     canLoad,
@@ -125,7 +125,7 @@ type CardProps = {
     open: boolean;
     onOpen: () => void;
     onTrade: (cell: Cell) => void;
-    onLoad: (cell: Cell) => void;
+    onLoad: (cell: Cell, bot: SignalBotId) => void;
     armed: boolean;
     busy: boolean;
 };
@@ -172,10 +172,16 @@ const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy }: CardProps) =
                         </button>
                     ) : null}
                     {canLoad(lead) ? (
-                        <button type='button' className='sg__trade' onClick={() => onLoad(lead)}>
-                            Load bot: {lead.label}, recover {lead.side === 'OVER' ? 'Over' : 'Under'}{' '}
-                            {SIGNAL_BOTS[lead.side].recovery}
-                        </button>
+                        SIGNAL_BOTS[lead.side].map(bot => (
+                            <button
+                                key={bot.id}
+                                type='button'
+                                className='sg__trade'
+                                onClick={() => onLoad(lead, bot.id)}
+                            >
+                                Load {lead.label}, recover {bot.recovery}
+                            </button>
+                        ))
                     ) : (
                         <button type='button' className='sg__trade' disabled>
                             Blocked: cannot load
@@ -240,7 +246,7 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
             stake: Number(stake),
         });
 
-    const onLoad = (card: MarketCard) => (cell: Cell) => {
+    const onLoad = (card: MarketCard) => (cell: Cell, bot: SignalBotId) => {
         setLoadError('');
         loadSignalBot(
             {
@@ -250,6 +256,7 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
                 entryDigit: cell.entryDigit,
                 stake: Number(stake),
             },
+            bot,
             openBotBuilder
         ).catch(e => setLoadError(e instanceof Error ? e.message : 'The bot could not be loaded.'));
     };

@@ -2,10 +2,19 @@
 import { submarketFor } from '../ai-scanner/scanner-bots';
 import { fetchFreeBotById, loadBotXmlIntoBuilder } from '../pages/FreeBotsPage';
 
+/** The bots offered for each signal side: recover on the same side, or on the opposite one. */
 export const SIGNAL_BOTS = {
-    OVER: { id: 'signals-over-recover-over-3', recovery: 3 },
-    UNDER: { id: 'signals-under-recover-under-6', recovery: 6 },
+    OVER: [
+        { id: 'signals-over-recover-over-3', recovery: 'Over 3' },
+        { id: 'signals-over-recover-under-6', recovery: 'Under 6' },
+    ],
+    UNDER: [
+        { id: 'signals-under-recover-under-6', recovery: 'Under 6' },
+        { id: 'signals-under-recover-over-3', recovery: 'Over 3' },
+    ],
 } as const;
+
+export type SignalBotId = (typeof SIGNAL_BOTS)[keyof typeof SIGNAL_BOTS][number]['id'];
 
 export type BotSignal = {
     symbol: string;
@@ -45,8 +54,8 @@ export function configureSignalBot(xml: string, signal: BotSignal): string {
     return new XMLSerializer().serializeToString(doc.documentElement);
 }
 
-export async function loadSignalBot(signal: BotSignal, openBotBuilder: () => void): Promise<void> {
-    const { xml } = await fetchFreeBotById(SIGNAL_BOTS[signal.side].id);
+export async function loadSignalBot(signal: BotSignal, id: SignalBotId, openBotBuilder: () => void): Promise<void> {
+    const { xml } = await fetchFreeBotById(id);
     const configured = configureSignalBot(xml, signal);
     openBotBuilder();
     const side = signal.side === 'OVER' ? 'Over' : 'Under';

@@ -86,7 +86,7 @@ const cases = [
 ];
 
 describe.each(cases)('$side signal bot', ({ side, barrier, type, recovery }) => {
-    const xml = configureSignalBot(read(SIGNAL_BOTS[side].id), {
+    const xml = configureSignalBot(read(SIGNAL_BOTS[side][0].id), {
         symbol: '1HZ10V',
         side,
         barrier,
@@ -129,7 +129,7 @@ describe('canLoad', () => {
 });
 
 it('keeps an Over 3 signal as Over 3', () => {
-    const xml = configureSignalBot(read(SIGNAL_BOTS.OVER.id), {
+    const xml = configureSignalBot(read(SIGNAL_BOTS.OVER[0].id), {
         symbol: 'R_10',
         side: 'OVER',
         barrier: 3,
@@ -137,4 +137,28 @@ it('keeps an Over 3 signal as Over 3', () => {
         stake: 1,
     });
     expect(play(xml, [true]).trades[0]).toMatchObject({ type: 'DIGITOVER', barrier: 3 });
+});
+
+describe.each([
+    { side: 'OVER' as const, barrier: 1, type: 'DIGITOVER', other: 'DIGITUNDER', recovery: 6 },
+    { side: 'UNDER' as const, barrier: 8, type: 'DIGITUNDER', other: 'DIGITOVER', recovery: 3 },
+])('$side signal bot with opposite-side recovery', ({ side, barrier, type, other, recovery }) => {
+    const xml = configureSignalBot(read(SIGNAL_BOTS[side][1].id), {
+        symbol: 'R_25',
+        side,
+        barrier,
+        entryDigit: 5,
+        stake: 1,
+    });
+
+    it('recovers on the opposite side, then returns to the signal', () => {
+        const { trades, total } = play(xml, [false, false, true, true, true, true]);
+        expect(trades.map(t => `${t.type} ${t.barrier}`)).toEqual([
+            `${type} ${barrier}`,
+            ...Array(4).fill(`${other} ${recovery}`),
+            `${type} ${barrier}`,
+        ]);
+        expect(total).toBeGreaterThan(0);
+        expect(play(xml, Array(30).fill(false)).total).toBeGreaterThanOrEqual(-10);
+    });
 });

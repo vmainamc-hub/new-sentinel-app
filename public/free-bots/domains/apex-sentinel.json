@@ -1,7 +1,7 @@
 {
   "version": 1,
   "site_id": "apex-sentinel",
-  "count": 98,
+  "count": 100,
   "bots": [
     {
       "id": "grffy-v1",
@@ -884,6 +884,24 @@
       "description": "Trades an Under signal (load it from the Signals page), waits for its entry digit, and after a loss trades Under 6 with a split martingale over about 3 wins. Stake 0.50, take profit 5, stop loss 10. Recovery is not guaranteed; test on demo first.",
       "emoji": "FREE BOT",
       "priority": 98
+    },
+    {
+      "id": "signals-over-recover-under-6",
+      "name": "99. Signals Over / Recover Under 6",
+      "file": "signals-over-recover-under-6.xml",
+      "asset": "uploads/apex-sentinel/signals-over-recover-under-6.xml",
+      "description": "Trades an Over signal (load it from the Signals page), waits for its entry digit, and after a loss trades Under 6 with a split martingale over about 3 wins. Stake 0.50, take profit 5, stop loss 10. Recovery is not guaranteed; test on demo first.",
+      "emoji": "FREE BOT",
+      "priority": 99
+    },
+    {
+      "id": "signals-under-recover-over-3",
+      "name": "100. Signals Under / Recover Over 3",
+      "file": "signals-under-recover-over-3.xml",
+      "asset": "uploads/apex-sentinel/signals-under-recover-over-3.xml",
+      "description": "Trades an Under signal (load it from the Signals page), waits for its entry digit, and after a loss trades Over 3 with a split martingale over about 3 wins. Stake 0.50, take profit 5, stop loss 10. Recovery is not guaranteed; test on demo first.",
+      "emoji": "FREE BOT",
+      "priority": 100
     }
   ]
 }
