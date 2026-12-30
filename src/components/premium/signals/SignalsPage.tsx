@@ -1,0 +1,344 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useStore } from '@/hooks/useStore';
+import { engine, oneShot } from './engine';
+import { type CardState, type Cell, isSignal, type MarketCard, MIN_ANALYSIS_TICKS, RECENT_TICKS } from './model';
+import { MIN_STAKE } from './one-shot';
+import './signals.scss';
+
+const STATE_TEXT: Record<CardState, string> = {
+    ready: 'Ready to trade',
+    signal: 'Signal',
+    forming: 'Waiting for entry',
+    near: 'Near signal',
+    watch: 'No trade',
+    blocked: 'Blocked',
+    scanning: 'Scanning',
+};
+
+type Filter = 'all' | 'signals' | 'close' | 'blocked';
+const FILTERS: { id: Filter; label: string; match: (s: CardState) => boolean }[] = [
+    { id: 'all', label: 'All markets', match: () => true },
+    { id: 'signals', label: 'Tradable', match: isSignal },
+    { id: 'close', label: 'Forming', match: s => s === 'forming' || s === 'near' },
+    { id: 'blocked', label: 'Not tradable', match: s => s === 'watch' || s === 'blocked' },
+];
+const STRENGTH: CardState[] = ['ready', 'signal', 'forming', 'near', 'watch', 'blocked', 'scanning'];
+const EVENT_TEXT = { waiting: 'waiting for entry', entered: 'entered', won: 'won', lost: 'lost', expired: 'no entry' };
+
+const STAKE_KEY = 'signals.stake';
+const SOUND_KEY = 'signals.sound';
+const read = (key: string) => {
+    try {
+        return window.localStorage.getItem(key);
+    } catch {
+        return null;
+    }
+};
+const write = (key: string, value: string) => {
+    try {
+        window.localStorage.setItem(key, value);
+    } catch {
+        /* remembering preferences is optional */
+    }
+};
+
+function beep() {
+    try {
+        const audio = new window.AudioContext();
+        const tone = audio.createOscillator();
+        const volume = audio.createGain();
+        tone.frequency.value = 880;
+        volume.gain.value = 0.08;
+        tone.connect(volume).connect(audio.destination);
+        tone.onended = () => void audio.close();
+        tone.start();
+        tone.stop(audio.currentTime + 0.18);
+    } catch {
+        /* sound is optional */
+    }
+}
+
+const stateOf = (card: MarketCard): CardState => card.lead?.state ?? 'scanning';
+
+const Digits = ({ digits, cell }: { digits: number[]; cell: Cell | null }) => (
+    <div className='sg__digits' aria-label='Recent last digits'>
+        {digits.slice(-10).map((d, i, shown) => {
+            const tone = cell ? (cell.winners.includes(d) ? 'win' : 'loss') : 'flat';
+            const entry = cell && isSignal(cell.state) && d === cell.entryDigit && i === shown.length - 1;
+            return (
+                <span key={i} className={`sg__digit sg__digit--${tone}${entry ? ' sg__digit--entry' : ''}`}>
+                    {d}
+                </span>
+            );
+        })}
+    </div>
+);
+
+const Detail = ({ card }: { card: MarketCard }) => (
+    <div className='sg__detail'>
+        <table>
+            <thead>
+                <tr>
+                    <th>Contract</th>
+                    <th>Status</th>
+                    <th title='Position among all 90 cells'>Rank</th>
+                    <th title={`Share of the last ${RECENT_TICKS} ticks that would have won`}>Last {RECENT_TICKS}</th>
+                    <th>Entry</th>
+                </tr>
+            </thead>
+            <tbody>
+                {card.cells.map(c => (
+                    <tr key={c.contractId}>
+                        <td>{c.label}</td>
+                        <td className={`sg__state--${c.state}`}>{STATE_TEXT[c.state]}</td>
+                        <td>{c.rank}</td>
+                        <td>{c.recent === null ? '–' : `${c.recent}%`}</td>
+                        <td>{c.entryDigit ?? '–'}</td>
+                    </tr>
+                ))}
+            </tbody>
+        </table>
+        {card.lead && card.lead.blockers.length > 0 && !isSignal(card.lead.state) && (
+            <>
+                <h4>Why {card.lead.label} is not tradable</h4>
+                <ul>
+                    {card.lead.blockers.slice(0, 6).map(b => (
+                        <li key={b}>{b}</li>
+                    ))}
+                </ul>
+            </>
+        )}
+    </div>
+);
+
+type CardProps = {
+    card: MarketCard;
+    open: boolean;
+    onOpen: () => void;
+    onTrade: (cell: Cell) => void;
+    armed: boolean;
+    busy: boolean;
+};
+
+const Card = ({ card, open, onOpen, onTrade, armed, busy }: CardProps) => {
+    const lead = card.lead;
+    const state = stateOf(card);
+    return (
+        <article className={`sg__card sg__card--${state}`}>
+            <header>
+                <div>
+                    <h3>{card.name}</h3>
+                    <small>{card.symbol}</small>
+                </div>
+                <i className={card.ticks ? 'sg__dot sg__dot--on' : 'sg__dot'} />
+            </header>
+
+            {!lead ? (
+                <div className='sg__scan'>
+                    <div className='sg__ring' />
+                    <strong>SCANNING</strong>
+                    <progress max={MIN_ANALYSIS_TICKS} value={Math.min(card.ticks, MIN_ANALYSIS_TICKS)} />
+                    <small>
+                        {card.ticks} of {MIN_ANALYSIS_TICKS} ticks
+                    </small>
+                </div>
+            ) : (
+                <div className='sg__body'>
+                    <span className={`sg__pill sg__pill--${state}`}>{lead.label.toUpperCase()}</span>
+                    <b className={`sg__state--${state}`}>{STATE_TEXT[state]}</b>
+                    <small>
+                        {lead.recent === null
+                            ? ''
+                            : `${lead.recent}% of last ${RECENT_TICKS} ticks · fair ${lead.fair}%`}
+                    </small>
+                    <small>
+                        {isSignal(state)
+                            ? `Entry digit ${lead.entryDigit}${lead.altDigit === null ? '' : ` · alternative ${lead.altDigit}`} · confidence ${lead.entryConfidence}`
+                            : (lead.blockers[0] ?? 'No validated entry digit yet')}
+                    </small>
+                    {isSignal(state) ? (
+                        <button type='button' className='sg__trade' disabled={busy} onClick={() => onTrade(lead)}>
+                            {armed ? `Waiting for ${lead.entryDigit}…` : `Trade on digit ${lead.entryDigit} →`}
+                        </button>
+                    ) : (
+                        <button type='button' className='sg__trade' disabled>
+                            Not tradable yet
+                        </button>
+                    )}
+                </div>
+            )}
+
+            <Digits digits={card.digits} cell={lead} />
+            {lead && (
+                <button type='button' className='sg__more' aria-expanded={open} onClick={onOpen}>
+                    {open ? 'Hide the six contracts' : 'All six contracts'}
+                </button>
+            )}
+            {open && lead && <Detail card={card} />}
+        </article>
+    );
+};
+
+const SignalsPage = () => {
+    const store = useStore();
+    const snap = useSyncExternalStore(engine.subscribe, engine.getSnapshot);
+    const trade = useSyncExternalStore(oneShot.subscribe, oneShot.getSnapshot);
+    const [filter, setFilter] = useState<Filter>('all');
+    const [side, setSide] = useState<'BOTH' | 'OVER' | 'UNDER'>('BOTH');
+    const [strongest, setStrongest] = useState(false);
+    const [open, setOpen] = useState<string | null>(null);
+    const [stake, setStake] = useState(() => read(STAKE_KEY) ?? '0.35');
+    const [sound, setSound] = useState(() => read(SOUND_KEY) === 'on');
+    const heard = useRef(snap.signalCount);
+
+    useEffect(() => {
+        if (!store) return;
+        const { client, run_panel, summary_card, transactions, dashboard } = store as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        oneShot.attach({ client, run_panel, summary_card, transactions, dashboard });
+    }, [store]);
+
+    useEffect(() => {
+        if (sound && snap.signalCount > heard.current) beep();
+        heard.current = snap.signalCount;
+    }, [snap.signalCount, sound]);
+
+    const match = FILTERS.find(f => f.id === filter)!.match;
+    const shown = snap.cards.filter(c => match(stateOf(c)) && (side === 'BOTH' || c.lead?.side === side));
+    if (strongest)
+        shown.sort(
+            (a, b) =>
+                STRENGTH.indexOf(stateOf(a)) - STRENGTH.indexOf(stateOf(b)) ||
+                (a.lead?.rank ?? 99) - (b.lead?.rank ?? 99)
+        );
+    const { won, settled, expected } = snap.summary;
+
+    const onTrade = (card: MarketCard) => (cell: Cell) =>
+        oneShot.arm({
+            symbol: card.symbol,
+            name: card.name,
+            label: cell.label,
+            side: cell.side,
+            barrier: cell.barrier,
+            entryDigit: cell.entryDigit!,
+            stake: Number(stake),
+        });
+
+    return (
+        <section className='sg'>
+            <header className='sg__top'>
+                <div>
+                    <h1>Signals</h1>
+                    <p>15 volatilities, 6 Over/Under contracts each. One card per market shows its best one.</p>
+                </div>
+                <span className={`sg__live sg__live--${snap.status}`}>
+                    {snap.status === 'live' ? 'Live ticks' : snap.status === 'error' ? 'Feed error' : 'Connecting'}
+                </span>
+            </header>
+
+            <div className='sg__bar'>
+                <div className='sg__tabs'>
+                    {FILTERS.map(f => (
+                        <button key={f.id} type='button' aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+                            {f.label} <em>{snap.cards.filter(c => f.match(stateOf(c))).length}</em>
+                        </button>
+                    ))}
+                </div>
+                <div className='sg__tabs'>
+                    {(['BOTH', 'OVER', 'UNDER'] as const).map(s => (
+                        <button key={s} type='button' aria-pressed={side === s} onClick={() => setSide(s)}>
+                            {s === 'BOTH' ? 'Over & Under' : s === 'OVER' ? 'Over' : 'Under'}
+                        </button>
+                    ))}
+                </div>
+                <div className='sg__tabs'>
+                    <button type='button' aria-pressed={strongest} onClick={() => setStrongest(!strongest)}>
+                        Strongest first
+                    </button>
+                    <button
+                        type='button'
+                        aria-pressed={sound}
+                        onClick={() => {
+                            write(SOUND_KEY, sound ? 'off' : 'on');
+                            setSound(!sound);
+                            if (!sound) beep();
+                        }}
+                    >
+                        Sound {sound ? 'on' : 'off'}
+                    </button>
+                </div>
+                <label className='sg__stake'>
+                    Stake
+                    <input
+                        type='number'
+                        min={MIN_STAKE}
+                        step='0.05'
+                        value={stake}
+                        disabled={trade.phase !== 'idle'}
+                        onChange={e => {
+                            setStake(e.target.value);
+                            write(STAKE_KEY, e.target.value);
+                        }}
+                    />
+                </label>
+            </div>
+
+            {trade.message && (
+                <div className={`sg__notice sg__notice--${trade.tone}`} role='status'>
+                    <span>{trade.message}</span>
+                    {trade.phase === 'armed' && (
+                        <button type='button' onClick={() => oneShot.cancel()}>
+                            Cancel
+                        </button>
+                    )}
+                </div>
+            )}
+
+            {shown.length ? (
+                <div className='sg__grid'>
+                    {shown.map(card => (
+                        <Card
+                            key={card.symbol}
+                            card={card}
+                            open={open === card.symbol}
+                            onOpen={() => setOpen(open === card.symbol ? null : card.symbol)}
+                            onTrade={onTrade(card)}
+                            armed={trade.phase === 'armed' && trade.order?.symbol === card.symbol}
+                            busy={trade.phase === 'buying'}
+                        />
+                    ))}
+                </div>
+            ) : (
+                <p className='sg__empty'>No market matches this filter right now.</p>
+            )}
+
+            <section className='sg__record'>
+                <h2>Signal record</h2>
+                <p>
+                    {settled
+                        ? `${won} of ${settled} signals won on paper. A fair feed would give these contracts about ${expected.toFixed(1)}.`
+                        : 'Each signal is followed on paper from its entry digit, so you can judge it before staking. Nothing has settled yet.'}
+                </p>
+                <ul>
+                    {snap.events.map(e => (
+                        <li key={e.id}>
+                            <time>{new Date(e.at).toLocaleTimeString()}</time>
+                            <span>
+                                {e.name} · {e.label} on {e.entryDigit}
+                            </span>
+                            <b className={`sg__event--${e.status}`}>
+                                {EVENT_TEXT[e.status]}
+                                {e.result === null ? '' : ` (${e.result})`}
+                            </b>
+                        </li>
+                    ))}
+                </ul>
+                <p className='sg__muted'>
+                    Deriv volatility ticks are random. A signal means the rules are met, not that the next digit is
+                    known. Each press buys one 1-tick contract at your stake, with no repeats and no stake increases.
+                </p>
+            </section>
+        </section>
+    );
+};
+
+export default SignalsPage;

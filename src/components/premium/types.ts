@@ -25,6 +25,7 @@ export type PremiumSection =
     | 'quant_intel'
     | 'sixfold'
     | 'twin_trader'
+    | 'sentinel_signals'
     | 'ai_intel'
     | 'overlord'
     | 'elite_prime'

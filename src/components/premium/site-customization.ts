@@ -24,6 +24,7 @@ export const NAVIGATION_CATALOG: Array<{ id: PremiumSection; label: string; requ
     { id: 'sentinel_ai', label: 'Sentinel AI' },
     { id: 'sixfold', label: 'Sixfold' },
     { id: 'twin_trader', label: 'Twin Trader' },
+    { id: 'sentinel_signals', label: 'Signals' },
     { id: 'ai_intel', label: 'Apex Intel' },
     { id: 'elite_prime', label: 'Elite Prime' },
     { id: 'overlord', label: 'Overlord Pro' },
@@ -51,6 +52,7 @@ export const DEFAULT_NAVIGATION: PremiumSection[] = [
     'auto_trader',
     'sentinel_ai',
     'twin_trader',
+    'sentinel_signals',
     'tradingview',
     'bulk_trader',
     'copy_trading',
@@ -65,7 +67,7 @@ export const DEFAULT_NAVIGATION: PremiumSection[] = [
 export type NavGroup = { id: string; label: string; members: PremiumSection[] };
 
 export const NAV_GROUPS: NavGroup[] = [
-    { id: 'ai_hub', label: 'AI Hub', members: ['sentinel_ai', 'sixfold', 'ai_intel', 'twin_trader'] },
+    { id: 'ai_hub', label: 'AI Hub', members: ['sentinel_ai', 'sixfold', 'ai_intel', 'twin_trader', 'sentinel_signals'] },
 ];
 
 export type NavItem =

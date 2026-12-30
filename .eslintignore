@@ -15,3 +15,4 @@ src/sentinel-engine/
 
 # Precision Parity AI engine (copy from the Precision Parity tool), vendored except five unused-declaration lines. See src/components/premium/overlord-engine/parity/README.md
 src/components/premium/overlord-engine/parity/
+src/components/premium/signals/core/
