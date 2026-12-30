@@ -20,6 +20,7 @@ export default Engine =>
         }
 
         handleOpenContract(contract) {
+            if (this.handlePairContract?.(contract)) return;
             if (!contract || !this.expectedContractId(contract?.contract_id)) return;
 
             this.last_open_contract_update = Date.now();

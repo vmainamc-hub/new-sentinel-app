@@ -9,6 +9,8 @@ const getBotInterface = tradeEngine => {
         start: (...args) => tradeEngine.start(...args),
         stop: (...args) => tradeEngine.stop(...args),
         purchase: contract_type => tradeEngine.purchase(contract_type),
+        purchasePair: () => tradeEngine.purchasePair(),
+        getPairWins: () => tradeEngine.getPairWins(),
         changeSymbol: async symbol => {
             if (!symbol || symbol === 'disable') return tradeEngine.symbol;
 

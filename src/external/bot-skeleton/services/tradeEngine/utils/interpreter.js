@@ -144,6 +144,11 @@ const Interpreter = () => {
         );
         js_interpreter.setProperty(
             pseudo_bot_interface,
+            'purchasePair',
+            createAsync(js_interpreter, bot_interface.purchasePair)
+        );
+        js_interpreter.setProperty(
+            pseudo_bot_interface,
             'changeSymbol',
             createAsync(js_interpreter, bot_interface.changeSymbol)
         );

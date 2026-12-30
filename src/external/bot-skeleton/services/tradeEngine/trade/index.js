@@ -12,6 +12,7 @@ import rootReducer from './state/reducers';
 import Balance from './Balance';
 import MultiMarket from './MultiMarket';
 import OpenContract from './OpenContract';
+import PairPurchase from './PairPurchase';
 import Proposal from './Proposal';
 import Purchase from './Purchase';
 import Sell from './Sell';
@@ -64,7 +65,7 @@ const watchScope = ({ store, stopScope, passScope, passFlag }) => {
     });
 };
 
-export default class TradeEngine extends Balance(Purchase(VirtualHook(Sell(OpenContract(Proposal(Ticks(MultiMarket(Total(class {}))))))))) {
+export default class TradeEngine extends PairPurchase(Balance(Purchase(VirtualHook(Sell(OpenContract(Proposal(Ticks(MultiMarket(Total(class {})))))))))) {
     constructor($scope) {
         super();
         this.observer = $scope.observer;

@@ -52,6 +52,8 @@ export const getSelectedTradeType = (workspace = window.Blockly.derivWorkspace) 
  */
 const areEquivalentBlockTypes = (block_type, expected_type) => {
     if (block_type === expected_type) return true;
+    // The Ups + Downs pair block buys, so it stands in for the Purchase block.
+    if (block_type === 'purchase_pair' && expected_type === 'purchase') return true;
 
     const registered_blocks = window.Blockly?.Blocks;
     if (!registered_blocks?.[block_type] || !registered_blocks?.[expected_type]) return false;

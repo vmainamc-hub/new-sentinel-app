@@ -1,7 +1,7 @@
 {
   "version": 1,
   "site_id": "apex-sentinel",
-  "count": 95,
+  "count": 96,
   "bots": [
     {
       "id": "grffy-v1",
@@ -857,6 +857,15 @@
       "description": "Volatility 100 (1s), 1 tick. First trade waits for ENTRY DIGIT (default 9) with digits 0-6 at 70% or more of the last 100, then trades Under 7 back to back. After a loss it trades Over 3 and recovers over about SPLIT PARTS wins (default 3). Base stake 0.50, TAKE PROFIT 5, STOP LOSS 16. Losses can exceed wins; test on demo first.",
       "emoji": "FREE BOT",
       "priority": 95
+    },
+    {
+      "id": "only-ups-only-downs-pair",
+      "name": "96. Only Ups + Only Downs Pair",
+      "file": "Ups_Downs_Pair.xml",
+      "asset": "uploads/apex-sentinel/only-ups-only-downs-pair.xml",
+      "description": "Volatility 100. Buys Only Ups and Only Downs together for 2 ticks. A winner moves to 3 ticks; both losing returns to 2. Stops after a 3 tick win. Stake 0.50 per side, STOP LOSS 10. Both sides often lose; test on demo first.",
+      "emoji": "FREE BOT",
+      "priority": 96
     }
   ]
 }
