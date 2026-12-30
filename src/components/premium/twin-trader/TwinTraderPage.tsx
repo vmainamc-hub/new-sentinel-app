@@ -141,21 +141,24 @@ const TwinTraderPage = () => {
                         })}
                     </div>
                     <Choice
-                        label='Switch contracts'
+                        label='Pick contracts'
                         value={s.switching}
                         disabled={running}
                         onPick={v => set({ switching: v })}
                         options={[
+                            ['best', 'Best market'],
                             ['random', 'Random'],
                             ['order', 'In order'],
                         ]}
                     />
-                    <Check
-                        label='Give every contract its turn'
-                        checked={s.fairTurns}
-                        disabled={running}
-                        onChange={v => set({ fairTurns: v })}
-                    />
+                    {s.switching !== 'best' && (
+                        <Check
+                            label='Give every contract its turn'
+                            checked={s.fairTurns}
+                            disabled={running}
+                            onChange={v => set({ fairTurns: v })}
+                        />
+                    )}
                     <Choice
                         label='Judge by'
                         value={s.rule}
@@ -182,23 +185,27 @@ const TwinTraderPage = () => {
                             />
                         </div>
                     )}
-                    <Choice
-                        label='Analyse'
-                        value={s.analyse}
-                        disabled={running}
-                        onPick={v => set({ analyse: v })}
-                        options={[
-                            ['everyN', 'Every N runs'],
-                            ['everyRun', 'Every run'],
-                        ]}
-                    />
-                    {s.analyse === 'everyN' && (
-                        <NumberField
-                            label='Runs per signal'
-                            value={s.runsPerSignal}
-                            disabled={running}
-                            onCommit={v => set({ runsPerSignal: v })}
-                        />
+                    {s.switching !== 'best' && (
+                        <>
+                            <Choice
+                                label='Analyse'
+                                value={s.analyse}
+                                disabled={running}
+                                onPick={v => set({ analyse: v })}
+                                options={[
+                                    ['everyN', 'Every N runs'],
+                                    ['everyRun', 'Every run'],
+                                ]}
+                            />
+                            {s.analyse === 'everyN' && (
+                                <NumberField
+                                    label='Runs per signal'
+                                    value={s.runsPerSignal}
+                                    disabled={running}
+                                    onCommit={v => set({ runsPerSignal: v })}
+                                />
+                            )}
+                        </>
                     )}
                     {s.rule === 'engines' && (
                         <>
@@ -232,8 +239,8 @@ const TwinTraderPage = () => {
                     />
                     <Check
                         label='Switch contracts while recovering'
-                        checked={s.fairTurns || s.switchWhileRecovering}
-                        disabled={running || s.fairTurns}
+                        checked={(s.switching !== 'best' && s.fairTurns) || s.switchWhileRecovering}
+                        disabled={running || (s.switching !== 'best' && s.fairTurns)}
                         onChange={v => set({ switchWhileRecovering: v })}
                     />
                     <div className='twin__two'>
@@ -318,12 +325,6 @@ const TwinTraderPage = () => {
                         checked={s.stopBeforeStopLoss}
                         disabled={running}
                         onChange={v => set({ stopBeforeStopLoss: v })}
-                    />
-                    <Check
-                        label='Compound on win'
-                        checked={s.compound}
-                        disabled={running}
-                        onChange={v => set({ compound: v })}
                     />
                     <button
                         type='button'

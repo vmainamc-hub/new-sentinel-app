@@ -49,16 +49,15 @@ describe('money', () => {
     const s = normalizeSettings(DEFAULTS);
 
     it('splits a loss over the recovery runs, or recovers it in one with normal martingale', () => {
-        const lost = applyResult(freshSession(s), 3, -3, s);
+        const lost = applyResult(freshSession(s), -3, s);
         expect(nextStake(lost, s, 1)).toBe(1);
         expect(nextStake(lost, { ...s, martingale: 'normal' }, 1)).toBe(3);
         expect(nextStake(lost, { ...s, martingale: 'normal', maxStake: 2 }, 1)).toBe(2);
     });
 
     it('clears the debt after the split wins', () => {
-        let session = applyResult(freshSession(s), 3, -3, s);
-        for (let i = 0; i < 3; i++)
-            session = applyResult(session, nextStake(session, s, 1), nextStake(session, s, 1), s);
+        let session = applyResult(freshSession(s), -3, s);
+        for (let i = 0; i < 3; i++) session = applyResult(session, nextStake(session, s, 1), s);
         expect(session.toRecover).toBe(0);
         expect(nextStake(session, s, 1)).toBe(s.stake);
     });
@@ -69,11 +68,11 @@ describe('money', () => {
         expect(stopReason(session, 1, s)).toBeNull();
     });
 
-    it('compounds only on a win', () => {
-        const c = { ...s, compound: true };
-        const won = applyResult(freshSession(c), 1, 0.95, c);
-        expect(nextStake(won, c)).toBe(1.95);
-        expect(applyResult(won, 1.95, -1.95, c).compoundStake).toBe(0);
+    it('raises the stake only after a loss', () => {
+        let session = freshSession(s);
+        for (let i = 0; i < 5; i++) session = applyResult(session, 0.95, s);
+        expect(nextStake(session, s)).toBe(s.stake);
+        expect(nextStake(applyResult(session, -10, s), s)).toBeGreaterThan(s.stake);
     });
 });
 
@@ -161,10 +160,10 @@ describe('loss protection', () => {
 
     it('counts losses in a row, resets on a win and stops at the limit', () => {
         let session = freshSession(s);
-        for (let i = 0; i < 3; i++) session = applyResult(session, 1, -1, s);
+        for (let i = 0; i < 3; i++) session = applyResult(session, -1, s);
         expect(stopReason(session, 1, s)).toBeNull();
-        expect(applyResult(session, 1, 0.95, s).lossStreak).toBe(0);
-        expect(stopReason(applyResult(session, 1, -1, s), 1, s)).toMatch(/4 losses in a row/);
+        expect(applyResult(session, 0.95, s).lossStreak).toBe(0);
+        expect(stopReason(applyResult(session, -1, s), 1, s)).toMatch(/4 losses in a row/);
     });
 
     it('never stakes past the balance, even with the stop loss off', () => {
@@ -182,12 +181,19 @@ const loss = async ({ fallback }: { fallback: Record<string, unknown> }) => ({
     status: 'lost',
     profit: -Number(fallback.buy_price),
 });
-const lenient = { takeProfit: 0, stopLoss: 0, maxRuns: 20, quality: 'balanced' as const, recoveryMinScore: 0 };
+const lenient = {
+    switching: 'order' as const,
+    takeProfit: 0,
+    stopLoss: 0,
+    maxRuns: 20,
+    quality: 'balanced' as const,
+    recoveryMinScore: 0,
+};
 
 describe('runner', () => {
     it('still trades every contract when some only qualify now and then', async () => {
         const t = setup({
-            load: () => ({ takeProfit: 0, stopLoss: 0, maxRuns: 24, runsPerSignal: 1 }),
+            load: () => ({ switching: 'order' as const, takeProfit: 0, stopLoss: 0, maxRuns: 24, runsPerSignal: 1 }),
         });
         const next = rng(99);
         t.runner.start();
@@ -270,5 +276,17 @@ describe('recent percentage rule', () => {
         const read = readTwin('R_10', digits([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]), [], 'UNDER6', 'trend', recent)!;
         expect(read.tier).toBeNull();
         expect(read.vetoReason).toContain('needs 63%');
+    });
+});
+
+describe('best market mode', () => {
+    it('is the default and buys the strongest contract on any market', async () => {
+        const t = setup();
+        expect(t.runner.getSnapshot().settings.switching).toBe('best');
+        t.runner.start();
+        await t.run(1);
+        const { signal, best } = t.runner.getSnapshot();
+        const edge = (r: { id: string; rate: number }) => r.rate - (r.id === 'OVER3' || r.id === 'UNDER6' ? 0.6 : 0.5);
+        expect(edge(signal!)).toBeCloseTo(Math.max(...best.map(edge)), 3);
     });
 });

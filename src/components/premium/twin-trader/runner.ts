@@ -7,6 +7,7 @@ import { smartEntryDigits } from '../sixfold/entry';
 import type { RunnerStores, StoreWatcher } from '../sixfold/stores';
 import {
     compareReads,
+    fairRate,
     digitContract,
     MIN_TICKS,
     readTwin,
@@ -306,7 +307,26 @@ export class TwinRunner {
         return this.counts[id] ?? 0;
     }
 
+    /** Every chosen contract on every market, strongest first. Equal strength goes to the contract traded least. */
+    private findBest(): TwinRead | null {
+        const { contracts, switchWhileRecovering, rule } = this.settings;
+        const stay = this.session.toRecover > 0 && !switchWhileRecovering && this.lastId;
+        const edge = (r: TwinRead) => Math.round((r.rate - fairRate(r.id)) * 1000);
+        const found = (stay ? [this.lastId!] : contracts)
+            .flatMap(id => this.readsFor(id))
+            .filter(r => this.usable(r))
+            .sort(
+                (a, b) =>
+                    (rule === 'recent' ? edge(b) - edge(a) : compareReads(a, b)) || this.count(a.id) - this.count(b.id)
+            )[0];
+        if (!found) return null;
+        this.signalRuns = 0;
+        this.entry = null;
+        return found;
+    }
+
     private findSignal(): TwinRead | null {
+        if (this.settings.switching === 'best') return this.findBest();
         const keep = this.signal && this.settings.analyse === 'everyN' && this.signalRuns < this.settings.runsPerSignal;
         if (keep) {
             // The same signal, but only while the engines still accept it.
@@ -469,7 +489,7 @@ export class TwinRunner {
                 return this.stop('Result not confirmed in time. Check your Deriv statement.');
             const payout = Number(settled.payout);
             if (payout > stake) this.ratio[signal.id] = payout / stake - 1;
-            this.session = applyResult(this.session, stake, profit, this.settings);
+            this.session = applyResult(this.session, profit, this.settings);
             this.signalRuns += 1;
             this.lastId = signal.id;
             this.counts = { ...this.counts, [signal.id]: this.count(signal.id) + 1 };

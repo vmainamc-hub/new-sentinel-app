@@ -7,7 +7,8 @@ export type TwinSettings = {
     recentTicks: number;
     recentMargin: number;
     contracts: TwinId[];
-    switching: 'random' | 'order';
+    /** 'best' takes the strongest contract on any market; the others take contracts by turn. */
+    switching: 'best' | 'random' | 'order';
     analyse: 'everyN' | 'everyRun';
     runsPerSignal: number;
     switchWhileRecovering: boolean;
@@ -20,7 +21,6 @@ export type TwinSettings = {
     stopLoss: number;
     maxStake: number;
     stopBeforeStopLoss: boolean;
-    compound: boolean;
     quality: Quality;
     riseFallStyle: RiseFallStyle;
     waitForEntry: boolean;
@@ -36,7 +36,7 @@ export type TwinSettings = {
 
 export const DEFAULTS: TwinSettings = {
     contracts: TWIN_CONTRACTS.map(c => c.id),
-    switching: 'order',
+    switching: 'best',
     rule: 'recent',
     recentTicks: 100,
     recentMargin: 3,
@@ -51,7 +51,6 @@ export const DEFAULTS: TwinSettings = {
     stopLoss: 10,
     maxStake: 0,
     stopBeforeStopLoss: true,
-    compound: false,
     quality: 'balanced',
     riseFallStyle: 'trend',
     waitForEntry: false,
@@ -80,7 +79,7 @@ export function normalizeSettings(raw: Partial<TwinSettings> | null | undefined)
     const known = TWIN_CONTRACTS.map(c => c.id);
     return {
         contracts: Array.isArray(r.contracts) ? known.filter(id => r.contracts.includes(id)) : [...known],
-        switching: pick(r.switching, ['random', 'order'], 'order'),
+        switching: pick(r.switching, ['best', 'random', 'order'], 'best'),
         rule: pick(r.rule, ['recent', 'engines'], 'recent'),
         recentTicks: Math.round(num(r.recentTicks, DEFAULTS.recentTicks, 20, 1000)),
         recentMargin: num(r.recentMargin, DEFAULTS.recentMargin, 0, 30),
@@ -95,7 +94,6 @@ export function normalizeSettings(raw: Partial<TwinSettings> | null | undefined)
         stopLoss: num(r.stopLoss, 10, 0, 1e7),
         maxStake: num(r.maxStake, 0, 0, 1e7),
         stopBeforeStopLoss: !!r.stopBeforeStopLoss,
-        compound: !!r.compound,
         quality: pick(r.quality, ['strong', 'balanced'], 'balanced'),
         riseFallStyle: pick(r.riseFallStyle, ['trend', 'reversal'], 'trend'),
         waitForEntry: !!r.waitForEntry,
@@ -116,8 +114,6 @@ export type Session = {
     toRecover: number;
     /** Split martingale: wins still needed to clear the loss. */
     slicesLeft: number;
-    /** Compound on win: the stake carried into the next trade, 0 = base. */
-    compoundStake: number;
 };
 
 export const freshSession = (s: TwinSettings): Session => ({
@@ -128,7 +124,6 @@ export const freshSession = (s: TwinSettings): Session => ({
     profit: 0,
     toRecover: 0,
     slicesLeft: s.recoveryRuns,
-    compoundStake: 0,
 });
 
 export function nextStake(session: Session, s: TwinSettings, ratio = DEFAULT_RATIO): number {
@@ -137,15 +132,13 @@ export function nextStake(session: Session, s: TwinSettings, ratio = DEFAULT_RAT
         const share =
             s.martingale === 'split' ? session.toRecover / Math.max(1, session.slicesLeft) : session.toRecover;
         stake = Math.max(s.stake, share / (ratio > 0 ? ratio : DEFAULT_RATIO));
-    } else if (s.compound && session.compoundStake > 0) {
-        stake = session.compoundStake;
     }
     if (s.maxStake > 0) stake = Math.min(stake, Math.max(s.maxStake, MIN_STAKE));
     // Round up to the cent so a recovery stake never falls short by rounding.
     return Math.ceil(stake * 100 - 1e-6) / 100;
 }
 
-export function applyResult(session: Session, stake: number, profit: number, s: TwinSettings): Session {
+export function applyResult(session: Session, profit: number, s: TwinSettings): Session {
     const won = profit > 0;
     const toRecover = cents(Math.max(0, session.toRecover - profit));
     let slicesLeft = s.recoveryRuns;
@@ -158,7 +151,6 @@ export function applyResult(session: Session, stake: number, profit: number, s: 
         profit: cents(session.profit + profit),
         toRecover,
         slicesLeft,
-        compoundStake: s.compound && won && session.toRecover === 0 ? cents(stake + profit) : 0,
     };
 }
 
