@@ -12,6 +12,7 @@ import { BEFORE_PURCHASE } from './state/constants';
 const PAIR = ['RUNHIGH', 'RUNLOW'];
 const FINAL_STATUSES = ['won', 'lost', 'sold', 'expired', 'cancelled', 'closed'];
 const POLL_MS = 2000;
+const TICK_WAIT_MS = 3000;
 
 const unwrap = response => (response?.data && typeof response.data === 'object' ? response.data : response || {});
 
@@ -23,6 +24,14 @@ export default Engine =>
             const pair = { legs: new Map(), failed: 0, subscriptions: [], timer: null };
             this.pair = pair;
             this.pair_wins = -1;
+
+            // Deriv starts a contract on the first tick after it processes the order, so send just after a tick:
+            // that gives both orders the longest time to arrive before the next one.
+            await this.waitForNextTick();
+            if (this.$scope?.stopped) {
+                this.pair = null;
+                return;
+            }
 
             const requests = PAIR.map(type => tradeOptionToBuy(type, this.tradeOptions));
             contractStatus({ id: 'contract.purchase_sent', data: this.tradeOptions.amount * PAIR.length });
@@ -76,6 +85,22 @@ export default Engine =>
                     if (!leg.settled) this.followPairLeg(pair, id, false);
                 });
             }, POLL_MS);
+        }
+
+        waitForNextTick() {
+            const seen = this.store.getState().newTick;
+            return new Promise(resolve => {
+                let unsubscribe = () => {};
+                const done = () => {
+                    clearTimeout(timeout);
+                    unsubscribe();
+                    resolve();
+                };
+                const timeout = setTimeout(done, TICK_WAIT_MS);
+                unsubscribe = this.store.subscribe(() => {
+                    if (this.store.getState().newTick !== seen) done();
+                });
+            });
         }
 
         followPairLeg(pair, id, subscribe) {
@@ -135,6 +160,10 @@ export default Engine =>
                 status: wins ? 'won' : 'lost',
             };
             this.last_pair_ids = [...pair.legs.keys()];
+            const entries = contracts.map(c => c.entry_tick_time ?? c.entry_spot_time).filter(Boolean);
+            if (entries.length === 2 && entries[0] !== entries[1]) {
+                notify('warn', 'Only Ups and Only Downs started on different ticks in this round.');
+            }
             this.pair = null;
             this.contractId = '';
             this.isSold = true;

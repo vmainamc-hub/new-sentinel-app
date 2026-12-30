@@ -3,6 +3,7 @@ import { thunk } from 'redux-thunk';
 import { api_base } from '../../../api/api-base';
 import PairPurchase from '../PairPurchase';
 import { start } from '../state/actions';
+import { NEW_TICK } from '../state/constants';
 import rootReducer from '../state/reducers';
 
 jest.mock('../../../api/api-base', () => ({ api_base: { api: { send: jest.fn() }, account_info: { loginid: 'VR1' } } }));
@@ -38,6 +39,13 @@ const settle = (id, profit) => ({
     sell_price: 0.5 + profit,
 });
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+const buyOnTick = async engine => {
+    const bought = engine.purchasePair();
+    await flush();
+    expect(api_base.api.send).not.toHaveBeenCalled();
+    engine.store.dispatch({ type: NEW_TICK, payload: 1 });
+    await bought;
+};
 const respond = profits => request => {
     if (request.buy) {
         const id = request.parameters.contract_type === 'RUNHIGH' ? 1 : 2;
@@ -55,7 +63,7 @@ describe('pair purchase', () => {
     ])('buys both sides once and settles %p', async (profits, wins, total, status) => {
         api_base.api.send.mockImplementation(respond(profits));
         const engine = make();
-        await engine.purchasePair();
+        await buyOnTick(engine);
         await flush();
         const buys = api_base.api.send.mock.calls.filter(([r]) => r.buy).map(([r]) => r.parameters.contract_type);
         expect(buys).toEqual(['RUNHIGH', 'RUNLOW']);
@@ -73,7 +81,7 @@ describe('pair purchase', () => {
             request.parameters?.contract_type === 'RUNLOW' ? Promise.reject(new Error('refused')) : reply(request)
         );
         const engine = make();
-        await engine.purchasePair();
+        await buyOnTick(engine);
         await flush();
         expect(api_base.api.send.mock.calls.filter(([r]) => r.buy)).toHaveLength(2);
         expect(engine.getPairWins()).toBe(-1);
