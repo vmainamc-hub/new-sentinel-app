@@ -157,6 +157,9 @@
         border-color: var(--sg-blue);
         box-shadow: 0 0 0 1px var(--sg-blue);
     }
+    &__card--dim {
+        opacity: 0.35;
+    }
     &__dot {
         width: 9px;
         height: 9px;
@@ -175,12 +178,24 @@
         align-items: center;
         justify-content: center;
         gap: 6px;
-        min-height: 178px;
+        min-height: 310px;
         padding: 10px 0;
         text-align: center;
         border-bottom: 1px solid var(--sg-line);
     }
+    // Fixed line and button slots, so a change of status never resizes a card and shifts the ones below.
+    &__body > small {
+        display: block;
+        min-height: 1.5em;
+        line-height: 1.5;
+        white-space: nowrap;
+        overflow: hidden;
+        max-width: 100%;
+        text-overflow: ellipsis;
+    }
     &__body > small:last-of-type {
+        min-height: 3em;
+        white-space: normal;
         display: -webkit-box;
         -webkit-line-clamp: 2;
         -webkit-box-orient: vertical;
@@ -244,6 +259,19 @@
             border-color: var(--sg-line);
             color: var(--sg-muted);
         }
+        &--space {
+            display: block;
+            height: 36px;
+            flex: none;
+            visibility: hidden;
+        }
+    }
+    button.sg__trade {
+        height: 36px;
+        flex: none;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
     }
 
     &__digits {
@@ -269,6 +297,9 @@
         &--loss {
             background: rgba(217, 72, 110, 0.18);
             border-color: var(--sg-red);
+        }
+        &--new {
+            animation: sg-arrive 0.45s ease-out;
         }
         &--entry {
             outline: 2px solid var(--sg-blue);
@@ -344,6 +375,13 @@
     --sg-muted: #5a6b80;
 }
 
+@keyframes sg-arrive {
+    from {
+        transform: translateY(-8px) scale(1.35);
+        opacity: 0.2;
+    }
+}
+
 @keyframes sg-spin {
     to {
         transform: rotate(360deg);
@@ -351,7 +389,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .sg__ring {
+    .sg__ring,
+    .sg__digit--new {
         animation: none;
     }
 }

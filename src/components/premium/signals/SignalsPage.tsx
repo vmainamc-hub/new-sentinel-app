@@ -31,7 +31,6 @@ const FILTERS: { id: Filter; label: string; match: (s: CardState) => boolean }[]
     { id: 'close', label: 'Forming', match: s => s === 'forming' || s === 'near' },
     { id: 'blocked', label: 'Not tradable', match: s => s === 'watch' || s === 'blocked' },
 ];
-const STRENGTH: CardState[] = ['ready', 'signal', 'forming', 'near', 'watch', 'blocked', 'scanning'];
 const EVENT_TEXT = { waiting: 'waiting for entry', entered: 'entered', won: 'won', lost: 'lost', expired: 'no entry' };
 
 const STAKE_KEY = 'signals.stake';
@@ -69,13 +68,18 @@ function beep() {
 
 const stateOf = (card: MarketCard): CardState => card.lead?.state ?? 'scanning';
 
-const Digits = ({ digits, cell }: { digits: number[]; cell: Cell | null }) => (
+const Digits = ({ digits, cell, tickAt }: { digits: number[]; cell: Cell | null; tickAt: number | null }) => (
     <div className='sg__digits' aria-label='Recent last digits'>
         {digits.slice(-10).map((d, i, shown) => {
             const tone = cell ? (cell.winners.includes(d) ? 'win' : 'loss') : 'flat';
             const entry = cell && isSignal(cell.state) && d === cell.entryDigit && i === shown.length - 1;
+            const newest = i === shown.length - 1;
             return (
-                <span key={i} className={`sg__digit sg__digit--${tone}${entry ? ' sg__digit--entry' : ''}`}>
+                <span
+                    // A new key on each tick replays the arrival animation, at this market's own pace.
+                    key={newest ? `new-${tickAt}` : i}
+                    className={`sg__digit sg__digit--${tone}${entry ? ' sg__digit--entry' : ''}${newest ? ' sg__digit--new' : ''}`}
+                >
                     {d}
                 </span>
             );
@@ -128,17 +132,22 @@ type CardProps = {
     onLoad: (cell: Cell, bot: SignalBotId) => void;
     armed: boolean;
     busy: boolean;
+    /** Outside the chosen filter: faded, but still in its place. */
+    dimmed: boolean;
 };
 
-const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy }: CardProps) => {
+const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy, dimmed }: CardProps) => {
     const lead = card.lead;
     const state = stateOf(card);
     return (
-        <article className={`sg__card sg__card--${state}`}>
+        <article className={`sg__card sg__card--${state}${dimmed ? ' sg__card--dim' : ''}`}>
             <header>
                 <div>
                     <h3>{card.name}</h3>
-                    <small>{card.symbol}</small>
+                    <small>
+                        {card.symbol}
+                        {card.tickSeconds ? ` · a digit every ${card.tickSeconds}s` : ''}
+                    </small>
                 </div>
                 <i className={card.ticks ? 'sg__dot sg__dot--on' : 'sg__dot'} />
             </header>
@@ -158,14 +167,12 @@ const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy }: CardProps) =
                     <b className={`sg__state--${state}`}>{STATE_TEXT[state]}</b>
                     <small>
                         {lead.recent === null
-                            ? ''
+                            ? '\u00a0'
                             : `${lead.recent}% of last ${RECENT_TICKS} ticks · fair ${lead.fair}%`}
                     </small>
-                    {lead.direction && (
-                        <small className={lead.direction === 'AGAINST' ? 'sg__state--blocked' : undefined}>
-                            Structural direction: {lead.direction}
-                        </small>
-                    )}
+                    <small className={lead.direction === 'AGAINST' ? 'sg__state--blocked' : undefined}>
+                        {lead.direction ? `Structural direction: ${lead.direction}` : '\u00a0'}
+                    </small>
                     <small>
                         {isSignal(state)
                             ? `Entry digit ${lead.entryDigit}${lead.altDigit === null ? '' : ` · alternative ${lead.altDigit}`} · confidence ${lead.entryConfidence}`
@@ -175,7 +182,9 @@ const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy }: CardProps) =
                         <button type='button' className='sg__trade' disabled={busy} onClick={() => onTrade(lead)}>
                             {armed ? `Waiting for ${lead.entryDigit}…` : `Trade on digit ${lead.entryDigit} →`}
                         </button>
-                    ) : null}
+                    ) : (
+                        <span className='sg__trade sg__trade--space' aria-hidden='true' />
+                    )}
                     {canLoad(lead) ? (
                         SIGNAL_BOTS[lead.side].map(bot => (
                             <button
@@ -188,14 +197,19 @@ const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy }: CardProps) =
                             </button>
                         ))
                     ) : (
-                        <button type='button' className='sg__trade' disabled>
-                            {lead.direction === 'AGAINST' ? 'Blocked: direction is against' : 'Blocked: cannot load'}
-                        </button>
+                        <>
+                            <button type='button' className='sg__trade' disabled>
+                                {lead.direction === 'AGAINST'
+                                    ? 'Blocked: direction is against'
+                                    : 'Blocked: cannot load'}
+                            </button>
+                            <span className='sg__trade sg__trade--space' aria-hidden='true' />
+                        </>
                     )}
                 </div>
             )}
 
-            <Digits digits={card.digits} cell={lead} />
+            <Digits digits={card.digits} cell={lead} tickAt={card.lastTickAt} />
             {lead && (
                 <button type='button' className='sg__more' aria-expanded={open} onClick={onOpen}>
                     {open ? 'Hide the six contracts' : 'All six contracts'}
@@ -212,7 +226,6 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
     const trade = useSyncExternalStore(oneShot.subscribe, oneShot.getSnapshot);
     const [filter, setFilter] = useState<Filter>('all');
     const [side, setSide] = useState<'BOTH' | 'OVER' | 'UNDER'>('BOTH');
-    const [strongest, setStrongest] = useState(false);
     const [open, setOpen] = useState<string | null>(null);
     const [loadError, setLoadError] = useState('');
     const [stake, setStake] = useState(() => read(STAKE_KEY) ?? '0.35');
@@ -231,13 +244,7 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
     }, [snap.signalCount, sound]);
 
     const match = FILTERS.find(f => f.id === filter)!.match;
-    const shown = snap.cards.filter(c => match(stateOf(c)) && (side === 'BOTH' || c.lead?.side === side));
-    if (strongest)
-        shown.sort(
-            (a, b) =>
-                STRENGTH.indexOf(stateOf(a)) - STRENGTH.indexOf(stateOf(b)) ||
-                (a.lead?.rank ?? 99) - (b.lead?.rank ?? 99)
-        );
+    const inFilter = (c: MarketCard) => match(stateOf(c)) && (side === 'BOTH' || c.lead?.side === side);
     const { won, settled, expected } = snap.summary;
 
     const onTrade = (card: MarketCard) => (cell: Cell) =>
@@ -271,7 +278,7 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
             <header className='sg__top'>
                 <div>
                     <h1>Signals</h1>
-                    <p>15 volatilities, 6 Over/Under contracts each. One card per market shows its best one.</p>
+                    <p>15 volatilities, 6 Over/Under contracts each. Every market keeps its own place.</p>
                 </div>
                 <span className={`sg__live sg__live--${snap.status}`}>
                     {snap.status === 'live' ? 'Live ticks' : snap.status === 'error' ? 'Feed error' : 'Connecting'}
@@ -294,9 +301,6 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
                     ))}
                 </div>
                 <div className='sg__tabs'>
-                    <button type='button' aria-pressed={strongest} onClick={() => setStrongest(!strongest)}>
-                        Strongest first
-                    </button>
                     <button
                         type='button'
                         aria-pressed={sound}
@@ -342,24 +346,25 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
                 </div>
             )}
 
-            {shown.length ? (
-                <div className='sg__grid'>
-                    {shown.map(card => (
-                        <Card
-                            key={card.symbol}
-                            card={card}
-                            open={open === card.symbol}
-                            onOpen={() => setOpen(open === card.symbol ? null : card.symbol)}
-                            onTrade={onTrade(card)}
-                            onLoad={onLoad(card)}
-                            armed={trade.phase === 'armed' && trade.order?.symbol === card.symbol}
-                            busy={trade.phase === 'buying'}
-                        />
-                    ))}
-                </div>
-            ) : (
+            {snap.cards.length > 0 && !snap.cards.some(inFilter) && (
                 <p className='sg__empty'>No market matches this filter right now.</p>
             )}
+
+            <div className='sg__grid'>
+                {snap.cards.map(card => (
+                    <Card
+                        key={card.symbol}
+                        card={card}
+                        dimmed={!inFilter(card)}
+                        open={open === card.symbol}
+                        onOpen={() => setOpen(open === card.symbol ? null : card.symbol)}
+                        onTrade={onTrade(card)}
+                        onLoad={onLoad(card)}
+                        armed={trade.phase === 'armed' && trade.order?.symbol === card.symbol}
+                        busy={trade.phase === 'buying'}
+                    />
+                ))}
+            </div>
 
             <section className='sg__record'>
                 <h2>Signal record</h2>

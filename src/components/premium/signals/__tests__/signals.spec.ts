@@ -1,4 +1,13 @@
-import { buildCards, cellState, type MarketCard, type RankEntry, readableReasons } from '../model';
+import {
+    buildCards,
+    type Cell,
+    cellState,
+    type MarketCard,
+    pickLead,
+    type RankEntry,
+    readableReasons,
+    tickSeconds,
+} from '../model';
 import { OneShot, type OneShotIO, type Order } from '../one-shot';
 import { ENTRY_WAIT_TICKS, SignalRecord } from '../record';
 
@@ -47,6 +56,29 @@ describe('card states', () => {
         expect(card.cells).toHaveLength(2);
         expect(card.lead?.recent).toBe(100);
         expect(buildCards([intel], [entry()], () => [1, 2])[0].lead).toBeNull();
+    });
+});
+
+describe('stable cards', () => {
+    const cell = (contractId: string, state: Cell['state'], vetoed = false) =>
+        ({ contractId, state, vetoed, direction: null }) as Cell;
+
+    it('shows a loadable contract ahead of a blocked one ranked above it', () => {
+        expect(pickLead([cell('a', 'blocked'), cell('b', 'watch'), cell('c', 'signal')])?.contractId).toBe('c');
+        expect(pickLead([cell('a', 'blocked'), cell('b', 'watch')])?.contractId).toBe('b');
+    });
+
+    it('keeps the contract on the card until another is strictly more useful', () => {
+        expect(pickLead([cell('a', 'signal'), cell('b', 'ready')], 'b')?.contractId).toBe('b');
+        expect(pickLead([cell('a', 'watch'), cell('b', 'watch')], 'b')?.contractId).toBe('b');
+        expect(pickLead([cell('a', 'signal'), cell('b', 'watch')], 'b')?.contractId).toBe('a');
+        expect(pickLead([cell('a', 'watch'), cell('b', 'signal', true)], 'b')?.contractId).toBe('a');
+    });
+
+    it('reads each market speed from its own ticks', () => {
+        expect(tickSeconds([0, 1000, 2000, 3000])).toBe(1);
+        expect(tickSeconds([0, 2000, 4000, 10000, 12000])).toBe(2);
+        expect(tickSeconds([5000])).toBeNull();
     });
 });
 

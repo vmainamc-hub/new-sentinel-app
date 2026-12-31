@@ -1,5 +1,6 @@
 // Turns the analysis core's single ranking of 90 cells into one card per volatility.
-// Nothing is re-scored or re-ordered here: a market's card is its highest-placed cell in that ranking.
+// Nothing is re-scored or re-ordered here: a market's card shows its best loadable cell of that ranking,
+// and keeps showing the same contract until another one is clearly better (see pickLead).
 import type { MarketIntel, RankedOpportunity } from './core/lib/apex/types';
 
 export type RankEntry = { candidate: RankedOpportunity; qualified: boolean; blockers: string[] };
@@ -36,6 +37,9 @@ export type MarketCard = {
     name: string;
     ticks: number;
     digits: number[];
+    /** Time of the newest tick, and the usual gap between this market's ticks. */
+    lastTickAt: number | null;
+    tickSeconds: number | null;
     /** The market's best cell, or null while the market has too little data. */
     lead: Cell | null;
     cells: Cell[];
@@ -118,11 +122,38 @@ function toCell(entry: RankEntry, digits: number[]): Cell {
     };
 }
 
+/** How useful a cell is on a card: a loadable signal beats a forming one, which beats any other loadable cell. */
+function usefulness(cell: Cell): number {
+    if (!canLoad(cell)) return 0;
+    if (isSignal(cell.state)) return 3;
+    return cell.state === 'forming' || cell.state === 'near' ? 2 : 1;
+}
+
+/** `cells` in ranking order. The contract already on the card stays unless another is strictly more useful. */
+export function pickLead(cells: Cell[], previousId?: string): Cell | null {
+    if (!cells.length) return null;
+    const best = cells.reduce((top, cell) => (usefulness(cell) > usefulness(top) ? cell : top));
+    const previous = cells.find(c => c.contractId === previousId);
+    return previous && usefulness(previous) >= usefulness(best) ? previous : best;
+}
+
+/** The usual seconds between ticks, read from the feed itself (median of the latest gaps). */
+export function tickSeconds(times: number[]): number | null {
+    const recent = times.slice(-21);
+    const gaps = recent
+        .slice(1)
+        .map((t, i) => t - recent[i])
+        .sort((a, b) => a - b);
+    return gaps.length ? Math.round(gaps[Math.floor(gaps.length / 2)] / 1000) || null : null;
+}
+
 /** `entries` must be in ranking order. Cards come back in the order of `intels`. */
 export function buildCards(
     intels: MarketIntel[],
     entries: RankEntry[],
-    getDigits: (symbol: string) => number[]
+    getDigits: (symbol: string) => number[],
+    getTickTimes: (symbol: string) => number[] = () => [],
+    previousLead: (symbol: string) => string | undefined = () => undefined
 ): MarketCard[] {
     return intels.map(intel => {
         const digits = getDigits(intel.symbol);
@@ -130,12 +161,15 @@ export function buildCards(
         const cells = enough
             ? entries.filter(e => e.candidate.symbol === intel.symbol).map(e => toCell(e, digits))
             : [];
+        const times = getTickTimes(intel.symbol);
         return {
             symbol: intel.symbol,
             name: intel.name,
             ticks: digits.length,
             digits: digits.slice(-RECENT_TICKS),
-            lead: cells[0] ?? null,
+            lastTickAt: times[times.length - 1] ?? null,
+            tickSeconds: tickSeconds(times),
+            lead: pickLead(cells, previousLead(intel.symbol)),
             cells,
         };
     });

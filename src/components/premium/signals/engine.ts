@@ -3,8 +3,10 @@ import { api_base } from '@/external/bot-skeleton';
 import { buyContractForUi, streamContractUntilSettled } from '@/utils/trade-purchase';
 import { apexCore } from './core/lib/apex/core';
 import { DEFAULT_SCAN_OPTIONS, rankOpportunities } from './core/lib/apex/scan';
+import type { MarketIntel } from './core/lib/apex/types';
+import { APEX_UNIVERSE } from './core/lib/apex/universe';
 import { derivBus } from './core/lib/deriv/tick-bus';
-import { buildCards, canLoad, isSignal, type MarketCard } from './model';
+import { buildCards, canLoad, isSignal, type MarketCard, tickSeconds } from './model';
 import { OneShot } from './one-shot';
 import { type SignalEvent, SignalRecord } from './record';
 
@@ -65,10 +67,23 @@ function publish() {
     listeners.forEach(l => l());
 }
 
+const tickTimes = (symbol: string): number[] => derivBus.getTicks(symbol).map((t: { t: number }) => t.t);
+
 function analyse() {
-    const intels = apexCore.getAll();
-    const { rankEntries } = rankOpportunities(intels, DEFAULT_SCAN_OPTIONS);
-    cards = buildCards(intels, rankEntries, symbol => derivBus.getDigits(symbol));
+    const { rankEntries } = rankOpportunities(apexCore.getAll(), DEFAULT_SCAN_OPTIONS);
+    // Every market has its place from the first paint, whether or not it has been analysed yet.
+    const markets = APEX_UNIVERSE.map(
+        (m: { symbol: string; name: string }) =>
+            apexCore.get(m.symbol) ?? ({ symbol: m.symbol, name: m.name, dataState: 'UNAVAILABLE' } as MarketIntel)
+    );
+    const leads = new Map(cards.map(c => [c.symbol, c.lead?.contractId]));
+    cards = buildCards(
+        markets,
+        rankEntries,
+        symbol => derivBus.getDigits(symbol),
+        tickTimes,
+        symbol => leads.get(symbol)
+    );
     signalCount += record.observe(cards, Date.now()).length;
     oneShot.check();
     publish();
@@ -76,7 +91,7 @@ function analyse() {
 
 function start() {
     const unsubscribeCore = apexCore.subscribe(() => {});
-    const unsubscribeTick = derivBus.onTick(symbol => {
+    const unsubscribeTick = derivBus.onTick((symbol, tick) => {
         const digits = derivBus.getDigits(symbol);
         if (!digits.length) return;
         const digit = digits[digits.length - 1];
@@ -84,7 +99,13 @@ function start() {
         record.onTick(symbol, digit);
         cards = cards.map(card =>
             card.symbol === symbol
-                ? { ...card, ticks: digits.length, digits: digits.slice(-card.digits.length || -40) }
+                ? {
+                      ...card,
+                      ticks: digits.length,
+                      digits: digits.slice(-40),
+                      lastTickAt: tick.t,
+                      tickSeconds: card.tickSeconds ?? tickSeconds(tickTimes(symbol)),
+                  }
                 : card
         );
         publish();
