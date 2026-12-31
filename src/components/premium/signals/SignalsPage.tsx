@@ -161,12 +161,17 @@ const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy }: CardProps) =
                             ? ''
                             : `${lead.recent}% of last ${RECENT_TICKS} ticks · fair ${lead.fair}%`}
                     </small>
+                    {lead.direction && (
+                        <small className={lead.direction === 'AGAINST' ? 'sg__state--blocked' : undefined}>
+                            Structural direction: {lead.direction}
+                        </small>
+                    )}
                     <small>
                         {isSignal(state)
                             ? `Entry digit ${lead.entryDigit}${lead.altDigit === null ? '' : ` · alternative ${lead.altDigit}`} · confidence ${lead.entryConfidence}`
                             : (lead.blockers[0] ?? 'No validated entry digit yet')}
                     </small>
-                    {isSignal(state) ? (
+                    {isSignal(state) && canLoad(lead) ? (
                         <button type='button' className='sg__trade' disabled={busy} onClick={() => onTrade(lead)}>
                             {armed ? `Waiting for ${lead.entryDigit}…` : `Trade on digit ${lead.entryDigit} →`}
                         </button>
@@ -184,7 +189,7 @@ const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy }: CardProps) =
                         ))
                     ) : (
                         <button type='button' className='sg__trade' disabled>
-                            Blocked: cannot load
+                            {lead.direction === 'AGAINST' ? 'Blocked: direction is against' : 'Blocked: cannot load'}
                         </button>
                     )}
                 </div>

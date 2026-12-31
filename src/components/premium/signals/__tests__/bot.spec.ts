@@ -119,12 +119,21 @@ describe.each(cases)('$side signal bot', ({ side, barrier, type, recovery }) => 
 });
 
 describe('canLoad', () => {
+    const cell = { vetoed: false, direction: 'STRONG' };
+
     it('loads every state except blocked or vetoed ones', () => {
         (['ready', 'signal', 'forming', 'near', 'watch'] as const).forEach(state =>
-            expect(canLoad({ state, vetoed: false })).toBe(true)
+            expect(canLoad({ ...cell, state })).toBe(true)
         );
-        expect(canLoad({ state: 'blocked', vetoed: false })).toBe(false);
-        expect(canLoad({ state: 'signal', vetoed: true })).toBe(false);
+        expect(canLoad({ ...cell, state: 'blocked' })).toBe(false);
+        expect(canLoad({ ...cell, state: 'signal', vetoed: true })).toBe(false);
+    });
+
+    it('blocks a direction reading of AGAINST and allows the others', () => {
+        ['STRONG', 'MODERATE', 'WEAK', null].forEach(direction =>
+            expect(canLoad({ ...cell, state: 'watch', direction })).toBe(true)
+        );
+        expect(canLoad({ ...cell, state: 'ready', direction: 'AGAINST' })).toBe(false);
     });
 });
 

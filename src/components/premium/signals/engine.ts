@@ -4,7 +4,7 @@ import { buyContractForUi, streamContractUntilSettled } from '@/utils/trade-purc
 import { apexCore } from './core/lib/apex/core';
 import { DEFAULT_SCAN_OPTIONS, rankOpportunities } from './core/lib/apex/scan';
 import { derivBus } from './core/lib/deriv/tick-bus';
-import { buildCards, isSignal, type MarketCard } from './model';
+import { buildCards, canLoad, isSignal, type MarketCard } from './model';
 import { OneShot } from './one-shot';
 import { type SignalEvent, SignalRecord } from './record';
 
@@ -44,6 +44,7 @@ export const oneShot = new OneShot({
         return Boolean(
             lead &&
             isSignal(lead.state) &&
+            canLoad(lead) &&
             lead.label === order.label &&
             lead.entryDigit === order.entryDigit &&
             apexCore.getStatus() === 'live'
