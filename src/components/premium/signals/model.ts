@@ -2,6 +2,7 @@
 // Nothing is re-scored or re-ordered here: a market's card shows its best loadable cell of that ranking,
 // and keeps showing the same contract until another one is clearly better (see pickLead).
 import type { MarketIntel, RankedOpportunity } from './core/lib/apex/types';
+import { pickEntry } from './entry-runs';
 
 export type RankEntry = { candidate: RankedOpportunity; qualified: boolean; blockers: string[] };
 
@@ -19,7 +20,9 @@ export type Cell = {
     score: number;
     entryDigit: number | null;
     altDigit: number | null;
-    entryConfidence: number;
+    /** Runs replayed for the entry digit, and the share of them won (0–100). */
+    entryRuns: number;
+    entryRate: number | null;
     window: string;
     /** Share of the last 40 ticks that would have won, 0–100. */
     recent: number | null;
@@ -89,10 +92,12 @@ export function readableReasons(blockers: string[]): string[] {
     return [...new Set(lines.filter(Boolean))];
 }
 
-function toCell(entry: RankEntry, digits: number[]): Cell {
+function toCell(entry: RankEntry, digits: number[], previousEntry?: number | null): Cell {
     const c = entry.candidate;
     const state = cellState(entry);
     const decision = c.finalDecision;
+    // `state` above still rests on the analysis core's own entry check; only the digit itself comes from the runs.
+    const { best, alternative } = pickEntry(digits, c.contract.side, c.contract.winners, previousEntry);
     const blockers = [...entry.blockers];
     if (decision && decision.verdict !== 'CLEARED' && decision.summary && !blockers.includes(decision.summary))
         blockers.push(decision.summary);
@@ -105,9 +110,10 @@ function toCell(entry: RankEntry, digits: number[]): Cell {
         state,
         rank: c.rank,
         score: Math.round(c.score),
-        entryDigit: c.entryPoint?.preferred?.digit ?? null,
-        altDigit: c.entryPoint?.alternative?.digit ?? null,
-        entryConfidence: Math.round(c.entryPoint?.confidence ?? 0),
+        entryDigit: best.digit,
+        altDigit: alternative.digit,
+        entryRuns: best.runs,
+        entryRate: best.rate === null ? null : Math.round(best.rate * 100),
         window: c.entryPoint?.window?.label ?? '',
         recent: recentShare(digits, c.contract.winners),
         fair: c.contract.winners.length * 10,
@@ -153,13 +159,16 @@ export function buildCards(
     entries: RankEntry[],
     getDigits: (symbol: string) => number[],
     getTickTimes: (symbol: string) => number[] = () => [],
-    previousLead: (symbol: string) => string | undefined = () => undefined
+    previousLead: (symbol: string) => string | undefined = () => undefined,
+    previousEntry: (symbol: string, contractId: string) => number | null | undefined = () => undefined
 ): MarketCard[] {
     return intels.map(intel => {
         const digits = getDigits(intel.symbol);
         const enough = intel.dataState === 'OK' && digits.length >= MIN_ANALYSIS_TICKS;
         const cells = enough
-            ? entries.filter(e => e.candidate.symbol === intel.symbol).map(e => toCell(e, digits))
+            ? entries
+                  .filter(e => e.candidate.symbol === intel.symbol)
+                  .map(e => toCell(e, digits, previousEntry(intel.symbol, e.candidate.contract.id)))
             : [];
         const times = getTickTimes(intel.symbol);
         return {

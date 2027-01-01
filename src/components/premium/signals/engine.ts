@@ -77,12 +77,16 @@ function analyse() {
             apexCore.get(m.symbol) ?? ({ symbol: m.symbol, name: m.name, dataState: 'UNAVAILABLE' } as MarketIntel)
     );
     const leads = new Map(cards.map(c => [c.symbol, c.lead?.contractId]));
+    const entries = new Map(
+        cards.flatMap(c => c.cells.map(cell => [`${c.symbol}:${cell.contractId}`, cell.entryDigit] as const))
+    );
     cards = buildCards(
         markets,
         rankEntries,
         symbol => derivBus.getDigits(symbol),
         tickTimes,
-        symbol => leads.get(symbol)
+        symbol => leads.get(symbol),
+        (symbol, contractId) => entries.get(`${symbol}:${contractId}`)
     );
     signalCount += record.observe(cards, Date.now()).length;
     oneShot.check();

@@ -1,3 +1,4 @@
+import { EVEN_DIGITS, ODD_DIGITS, pickEntry, scoreEntry, toRuns } from '../entry-runs';
 import {
     buildCards,
     type Cell,
@@ -190,5 +191,46 @@ describe('one-shot trade', () => {
         await flush();
         expect(io.buy).toHaveBeenCalledTimes(1);
         expect(trade.getSnapshot().message).toContain('Check your Deriv statement');
+    });
+});
+
+describe('entry digit from runs', () => {
+    it('counts two ticks as one run and leaves the unpaired tick open', () => {
+        expect(toRuns([3, 7, 2, 7, 8])).toEqual([
+            [3, 7],
+            [2, 7],
+        ]);
+    });
+
+    it('judges a digit by the closing ticks of the runs that follow it', () => {
+        // Opens on 3, then closes on 7, 9 and 1: two of three runs win Over 2.
+        expect(scoreEntry([3, 7, 0, 9, 0, 1], 3, [3, 4, 5, 6, 7, 8, 9])).toMatchObject({ runs: 3, wins: 2 });
+        expect(scoreEntry([3, 7, 0, 9, 0], 3, [7]).runs).toBe(0);
+    });
+
+    it('enters Over on even digits and Under on odd ones', () => {
+        const digits = Array.from({ length: 1000 }, (_, i) => (i * 7 + Math.floor(i / 10)) % 10);
+        const over = pickEntry(digits, 'OVER', [3, 4, 5, 6, 7, 8, 9]);
+        const under = pickEntry(digits, 'UNDER', [0, 1, 2, 3, 4, 5, 6]);
+        expect(EVEN_DIGITS).toContain(over.best.digit);
+        expect(EVEN_DIGITS).toContain(over.alternative.digit);
+        expect(ODD_DIGITS).toContain(under.best.digit);
+        expect(ODD_DIGITS).toContain(under.alternative.digit);
+    });
+
+    it('keeps the shown digit until another is clearly better', () => {
+        const winners = [9];
+        const block = (d: number, close: number) => [d, close, 1, close, 1, close];
+        const digits = Array.from({ length: 20 }, () => [...block(2, 9), ...block(4, 9)]).flat();
+        expect(pickEntry(digits, 'OVER', winners, 4).best.digit).toBe(4);
+        expect(pickEntry(digits, 'OVER', winners, 6).best.digit).not.toBe(6);
+    });
+
+    it('changes only the digit, never which state a contract is in', () => {
+        const intel = { symbol: 'R_10', name: 'Volatility 10', dataState: 'OK' } as never;
+        const unvalidated = entry({ entryPoint: { status: 'UNVALIDATED', preferred: null } });
+        const [card] = buildCards([intel], [unvalidated], () => Array(500).fill(3));
+        expect(card.lead?.state).toBe('forming');
+        expect(EVEN_DIGITS).toContain(card.lead?.entryDigit);
     });
 });

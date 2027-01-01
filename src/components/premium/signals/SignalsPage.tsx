@@ -175,7 +175,7 @@ const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy, dimmed }: Card
                     </small>
                     <small>
                         {isSignal(state)
-                            ? `Entry digit ${lead.entryDigit}${lead.altDigit === null ? '' : ` · alternative ${lead.altDigit}`} · confidence ${lead.entryConfidence}`
+                            ? `Entry digit ${lead.entryDigit}${lead.altDigit === null ? '' : ` · alternative ${lead.altDigit}`}${lead.entryRate === null ? '' : ` · won ${lead.entryRate}% of ${lead.entryRuns} runs`}`
                             : (lead.blockers[0] ?? 'No validated entry digit yet')}
                     </small>
                     {isSignal(state) && canLoad(lead) ? (
