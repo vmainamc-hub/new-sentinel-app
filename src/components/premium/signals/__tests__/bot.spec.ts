@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { configureSignalBot, SIGNAL_BOTS } from '../bot';
 import { canLoad } from '../model';
+import { DEFAULT_FORM, lossesBeforeStop, parseSettings } from '../settings';
 
 const read = (id: string) =>
     fs.readFileSync(path.join(process.cwd(), `public/free-bots/uploads/apex-sentinel/${id}.xml`), 'utf8');
@@ -31,7 +32,8 @@ function play(xml: string, wins: boolean[], digit = 5) {
         if (type === 'lastDigitList') return [digit];
         if (type === 'lists_getIndex') return input(b, 'VALUE').at(-1);
         if (type === 'text') return field(b, 'TEXT');
-        if (type === 'math_round') return Math.ceil(input(b, 'NUM') - 1e-9);
+        if (type === 'math_round')
+            return field(b, 'OP') === 'ROUND' ? Math.round(input(b, 'NUM')) : Math.ceil(input(b, 'NUM') - 1e-9);
         const a = input(b, 'A');
         const c = input(b, 'B');
         const op = field(b, 'OP');
@@ -41,6 +43,7 @@ function play(xml: string, wins: boolean[], digit = 5) {
             MULTIPLY: a * c,
             DIVIDE: a / c,
             LT: a < c,
+            GT: a > c,
             GTE: a >= c,
             EQ: a === c,
             AND: a && c,
@@ -170,4 +173,56 @@ describe.each([
         expect(total).toBeGreaterThan(0);
         expect(play(xml, Array(30).fill(false)).total).toBeGreaterThanOrEqual(-10);
     });
+});
+
+describe.each([...SIGNAL_BOTS.OVER, ...SIGNAL_BOTS.UNDER])('bot settings on $id', ({ id }) => {
+    const over = id.startsWith('signals-over');
+    const settings = { ...parseSettings(DEFAULT_FORM).settings!, stake: 1, takeProfit: 50, stopLoss: 20 };
+    const load = (patch: Partial<typeof settings>) =>
+        configureSignalBot(read(id), {
+            symbol: 'R_10',
+            side: over ? 'OVER' : 'UNDER',
+            barrier: over ? 2 : 7,
+            entryDigit: null,
+            ...settings,
+            ...patch,
+        });
+    const stakes = (patch: Partial<typeof settings>, wins: boolean[]) =>
+        play(load(patch), wins).trades.map(t => t.stake);
+
+    it('multiplies the stake after each loss and resets once recovered', () => {
+        expect(stakes({ recovery: 'multiply', multiplier: 2 }, [false, false, true, true, true, true])).toEqual([
+            1, 2, 4, 4, 1, 1,
+        ]);
+    });
+
+    it('keeps the same stake with recovery off', () => {
+        expect(stakes({ recovery: 'off' }, [false, false, false])).toEqual([1, 1, 1]);
+    });
+
+    it('splits the loss over the chosen number of wins', () => {
+        expect(stakes({ recovery: 'split', splitParts: 1 }, [false, true])).toEqual([1, 1.73]);
+    });
+
+    it('stops at the loaded stop loss and take profit, as the panel says it will', () => {
+        (['split', 'multiply', 'off'] as const).forEach(recovery => {
+            const losing = play(load({ recovery }), Array(60).fill(false));
+            expect(losing.total).toBeGreaterThanOrEqual(-20);
+            expect(losing.trades).toHaveLength(lossesBeforeStop({ ...settings, recovery }));
+        });
+        expect(play(load({ takeProfit: 1 }), Array(30).fill(true)).trades).toHaveLength(2);
+    });
+});
+
+it('refuses settings the bot could not honour', () => {
+    const bad = [
+        { stake: '0.2' },
+        { takeProfit: '0' },
+        { stake: '5', stopLoss: '4' },
+        { splitParts: '1.5' },
+        { recovery: 'multiply' as const, multiplier: '1' },
+        { stake: '' },
+    ];
+    bad.forEach(patch => expect(parseSettings({ ...DEFAULT_FORM, ...patch }).settings).toBeNull());
+    expect(parseSettings(DEFAULT_FORM).error).toBe('');
 });

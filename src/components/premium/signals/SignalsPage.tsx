@@ -12,6 +12,7 @@ import {
     RECENT_TICKS,
 } from './model';
 import { MIN_STAKE } from './one-shot';
+import { type BotForm, lossesBeforeStop, parseSettings, readForm, type Recovery, saveForm } from './settings';
 import './signals.scss';
 
 const STATE_TEXT: Record<CardState, string> = {
@@ -33,7 +34,6 @@ const FILTERS: { id: Filter; label: string; match: (s: CardState) => boolean }[]
 ];
 const EVENT_TEXT = { waiting: 'waiting for entry', entered: 'entered', won: 'won', lost: 'lost', expired: 'no entry' };
 
-const STAKE_KEY = 'signals.stake';
 const SOUND_KEY = 'signals.sound';
 const read = (key: string) => {
     try {
@@ -228,7 +228,15 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
     const [side, setSide] = useState<'BOTH' | 'OVER' | 'UNDER'>('BOTH');
     const [open, setOpen] = useState<string | null>(null);
     const [loadError, setLoadError] = useState('');
-    const [stake, setStake] = useState(() => read(STAKE_KEY) ?? '0.35');
+    const [form, setForm] = useState(readForm);
+    const { settings, error: settingsError } = parseSettings(form);
+    const stake = form.stake;
+    const edit = (patch: Partial<BotForm>) => {
+        const next = { ...form, ...patch };
+        setForm(next);
+        saveForm(next);
+        setLoadError('');
+    };
     const [sound, setSound] = useState(() => read(SOUND_KEY) === 'on');
     const heard = useRef(snap.signalCount);
 
@@ -259,6 +267,10 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
         });
 
     const onLoad = (card: MarketCard) => (cell: Cell, bot: SignalBotId) => {
+        if (!settings) {
+            setLoadError(`Not loaded. ${settingsError}`);
+            return;
+        }
         setLoadError('');
         loadSignalBot(
             {
@@ -266,7 +278,7 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
                 side: cell.side,
                 barrier: cell.barrier,
                 entryDigit: cell.entryDigit,
-                stake: Number(stake),
+                ...settings,
             },
             bot,
             openBotBuilder
@@ -313,21 +325,86 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
                         Sound {sound ? 'on' : 'off'}
                     </button>
                 </div>
-                <label className='sg__stake'>
-                    Stake
-                    <input
-                        type='number'
-                        min={MIN_STAKE}
-                        step='0.05'
-                        value={stake}
-                        disabled={trade.phase !== 'idle'}
-                        onChange={e => {
-                            setStake(e.target.value);
-                            write(STAKE_KEY, e.target.value);
-                        }}
-                    />
-                </label>
             </div>
+
+            <section className='sg__settings' aria-labelledby='sg-settings'>
+                <h2 id='sg-settings'>Bot settings</h2>
+                <div className='sg__fields'>
+                    <label>
+                        Stake
+                        <input
+                            type='number'
+                            inputMode='decimal'
+                            min={MIN_STAKE}
+                            step='0.05'
+                            disabled={trade.phase !== 'idle'}
+                            value={form.stake}
+                            onChange={e => edit({ stake: e.target.value })}
+                        />
+                    </label>
+                    <label>
+                        Take profit
+                        <input
+                            type='number'
+                            inputMode='decimal'
+                            min='0'
+                            step='0.5'
+                            value={form.takeProfit}
+                            onChange={e => edit({ takeProfit: e.target.value })}
+                        />
+                    </label>
+                    <label>
+                        Stop loss
+                        <input
+                            type='number'
+                            inputMode='decimal'
+                            min='0'
+                            step='0.5'
+                            value={form.stopLoss}
+                            onChange={e => edit({ stopLoss: e.target.value })}
+                        />
+                    </label>
+                    <label>
+                        After a loss
+                        <select value={form.recovery} onChange={e => edit({ recovery: e.target.value as Recovery })}>
+                            <option value='split'>Split recovery</option>
+                            <option value='multiply'>Martingale</option>
+                            <option value='off'>Same stake</option>
+                        </select>
+                    </label>
+                    {form.recovery === 'split' && (
+                        <label>
+                            Recovery wins
+                            <input
+                                type='number'
+                                inputMode='decimal'
+                                min='1'
+                                step='1'
+                                value={form.splitParts}
+                                onChange={e => edit({ splitParts: e.target.value })}
+                            />
+                        </label>
+                    )}
+                    {form.recovery === 'multiply' && (
+                        <label>
+                            Multiplier
+                            <input
+                                type='number'
+                                inputMode='decimal'
+                                min='1.1'
+                                step='0.1'
+                                value={form.multiplier}
+                                onChange={e => edit({ multiplier: e.target.value })}
+                            />
+                        </label>
+                    )}
+                </div>
+                <p className={settingsError ? 'sg__state--blocked' : undefined} role='status'>
+                    {settings
+                        ? `Loaded into the bot with every signal. From a fresh start, ${lossesBeforeStop(settings)} losses in a row reach your stop loss limit.`
+                        : settingsError}
+                </p>
+            </section>
 
             {trade.message && (
                 <div className={`sg__notice sg__notice--${trade.tone}`} role='status'>

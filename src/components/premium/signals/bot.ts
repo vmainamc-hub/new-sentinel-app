@@ -1,6 +1,7 @@
 // SIGNALS -> BOT BUILDER. Writes a signal into one of the two free bots and opens it. It never presses Run.
 import { submarketFor } from '../ai-scanner/scanner-bots';
 import { fetchFreeBotById, loadBotXmlIntoBuilder } from '../pages/FreeBotsPage';
+import type { BotSettings } from './settings';
 
 /** The bots offered for each signal side: recover on the same side, or on the opposite one. */
 export const SIGNAL_BOTS = {
@@ -23,7 +24,7 @@ export type BotSignal = {
     /** null = buy straight away. */
     entryDigit: number | null;
     stake: number;
-};
+} & Partial<Omit<BotSettings, 'stake'>>;
 
 /** The number a bot variable starts with. */
 const startValue = (doc: Document, name: string): Element => {
@@ -51,6 +52,13 @@ export function configureSignalBot(xml: string, signal: BotSignal): string {
     startValue(doc, 'SignalPrediction').textContent = String(signal.barrier);
     startValue(doc, 'EntryDigit').textContent = String(signal.entryDigit ?? -1);
     if (signal.stake >= 0.35) startValue(doc, 'InitialStake').textContent = String(signal.stake);
+    const set = (name: string, value: number | undefined) => {
+        if (value !== undefined) startValue(doc, name).textContent = String(value);
+    };
+    set('TakeProfit', signal.takeProfit);
+    set('StopLoss', signal.stopLoss);
+    if (signal.recovery === 'split') set('SplitParts', signal.splitParts);
+    if (signal.recovery) set('Multiplier', { split: 0, multiply: signal.multiplier, off: 1 }[signal.recovery]);
     return new XMLSerializer().serializeToString(doc.documentElement);
 }
 

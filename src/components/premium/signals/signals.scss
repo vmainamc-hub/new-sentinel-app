@@ -44,7 +44,8 @@
         color: var(--sg-muted);
     }
     button,
-    input {
+    input,
+    select {
         font: inherit;
         color: inherit;
         background: transparent;
@@ -61,7 +62,8 @@
         opacity: 0.6;
     }
     button:focus-visible,
-    input:focus-visible {
+    input:focus-visible,
+    select:focus-visible {
         outline: 2px solid var(--sg-blue);
         outline-offset: 2px;
     }
@@ -95,14 +97,30 @@
             opacity: 0.75;
         }
     }
-    &__stake {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        margin-left: auto;
+    &__settings {
+        background: var(--sg-panel);
+        border: 1px solid var(--sg-line);
+        border-radius: 14px;
+        padding: 14px;
+        margin-bottom: 14px;
+    }
+    &__fields {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+        gap: 10px;
+        margin: 10px 0 8px;
 
-        input {
-            width: 90px;
+        label {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            color: var(--sg-muted);
+        }
+        input,
+        select {
+            width: 100%;
+            color: var(--sg-text);
+            background: var(--sg-bg);
         }
     }
     &__live {
