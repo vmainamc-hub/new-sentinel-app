@@ -6,7 +6,10 @@ import {
     FEATURE_NAMES,
     findStrategy,
     forward,
+    labelRuns,
     MIN_SIGNALS,
+    RECOVERY_RUNS,
+    recoveryScore,
     type Row,
     RUNS,
     type Score,
@@ -94,12 +97,20 @@ const Recorded = ({ row, name }: { row: Row; name: string }) => (
         <span className='sg__next'>
             {!row.entered
                 ? `waiting for ${row.entryDigit}`
-                : toRuns([row.entryDigit, ...row.after]).map(([a, b], i) => (
-                      <span key={i} className={`sg__run sg__run--${row.winners.includes(b) ? 'win' : 'loss'}`}>
-                          {a}
-                          <b>{b}</b>
-                      </span>
-                  ))}
+                : labelRuns(row).map((run, i) => {
+                      // A recovery is coloured for the same-side recovery contract; the download has both.
+                      const won = run.recovery ? (row.side === 'OVER' ? run.over3 : run.under6) : run.won;
+                      return (
+                          <span
+                              key={i}
+                              className={`sg__run sg__run--${won ? 'win' : 'loss'}${run.recovery ? ' sg__run--recovery' : ''}`}
+                          >
+                              {run.recovery ? <small>R{run.recovery}</small> : null}
+                              {run.open}
+                              <b>{run.close}</b>
+                          </span>
+                      );
+                  })}
         </span>
     </li>
 );
@@ -146,9 +157,19 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
                 <h2>Study the load signals</h2>
                 <p>
                     {rows.length} load signals saved. After a card&apos;s Load button appears, the lab waits for the
-                    entry digit, then records {RUNS} runs. Run 1 opens on the entry digit. Keep the Signals page open to
-                    collect more.
+                    entry digit, then records {RUNS} signal runs. Run 1 opens on the entry digit. After a losing run,
+                    the next {RECOVERY_RUNS} runs are recorded as recoveries (R1 to R{RECOVERY_RUNS}, dashed) on top of
+                    the {RUNS}. Keep the Signals page open to collect more.
                 </p>
+                {(['OVER', 'UNDER'] as const).map(side => {
+                    const r = recoveryScore(rows.filter(row => row.side === side));
+                    return r.runs ? (
+                        <p key={side}>
+                            {side === 'OVER' ? 'Over' : 'Under'} signals, {r.runs} recovery runs: Over 3 won{' '}
+                            {pct(r.over3, r.runs)}, Under 6 won {pct(r.under6, r.runs)} (fair 60% each).
+                        </p>
+                    ) : null;
+                })}
                 <div className='sg__tabs'>
                     <button type='button' disabled={!rows.length} onClick={download}>
                         Download all data (CSV)

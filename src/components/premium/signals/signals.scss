@@ -160,6 +160,10 @@
             background: rgba(217, 72, 110, 0.18);
             border-color: var(--sg-red);
         }
+        &--recovery {
+            border-style: dashed;
+            border-width: 2px;
+        }
     }
     &__bars {
         display: grid;

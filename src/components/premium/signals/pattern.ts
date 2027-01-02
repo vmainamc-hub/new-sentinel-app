@@ -37,7 +37,10 @@ export type Row = {
     side: Side;
     winners: number[];
     features: Features;
-    /** The closing digit of each run. Run 1 opens on the entry digit: 3 7 2 7 is two runs, 3→7 and 2→7. */
+    /**
+     * The closing digit of each signal run (recovery runs are left out). Run 1 opens on the entry digit: 3 7 2 7
+     * is two runs, 3→7 and 2→7.
+     */
     closes: number[];
     /** Raw material for study outside the app. */
     symbol: string;
@@ -64,6 +67,48 @@ export const FEATURE_NAMES: Record<keyof Features, string> = {
     status: 'Card status',
 };
 
+export type Run = {
+    open: number;
+    close: number;
+    /** 0 on a signal run, otherwise 1–3: which run of the recovery this is. */
+    recovery: number;
+    /** Against the signal contract on a signal run; a recovery run is judged on the two recovery contracts. */
+    won: boolean;
+    over3: boolean;
+    under6: boolean;
+};
+
+/** Every finished run in order. A loss inside a recovery does not restart the count. */
+export function labelRuns(row: Pick<Row, 'entryDigit' | 'after' | 'winners'>): Run[] {
+    let left = 0;
+    return toRuns([row.entryDigit, ...row.after]).map(([open, close]) => {
+        const recovery = left ? RECOVERY_RUNS - left + 1 : 0;
+        const won = row.winners.includes(close);
+        if (left) left -= 1;
+        else if (!won) left = RECOVERY_RUNS;
+        return { open, close, recovery, won, over3: close > 3, under6: close < 6 };
+    });
+}
+
+const signalCloses = (runs: Run[]) => runs.filter(r => !r.recovery).map(r => r.close);
+
+/** Ten signal runs, and any recovery they opened has had all its runs. */
+export function isComplete(runs: Run[]): boolean {
+    if (signalCloses(runs).length < RUNS) return false;
+    const last = runs[runs.length - 1];
+    return last.recovery ? last.recovery === RECOVERY_RUNS : last.won;
+}
+
+/** Recovery runs across records, and how each recovery contract did on them. */
+export function recoveryScore(rows: Row[]) {
+    const runs = rows.flatMap(labelRuns).filter(r => r.recovery);
+    return {
+        runs: runs.length,
+        over3: runs.filter(r => r.over3).length,
+        under6: runs.filter(r => r.under6).length,
+    };
+}
+
 export type Condition = { key: keyof Features; value: string };
 export type Score = { signals: number; runs: number; wins: number; expected: number; z: number };
 export type Strategy = { side: Side; conditions: Condition[]; savedAt: number };
@@ -75,8 +120,10 @@ const MIN_CHECK = 20;
 /** Standard errors above fair needed on the unseen signals. */
 const PASS_Z = 2;
 const KEEP = 20000;
-/** Runs recorded from the entry digit. */
+/** Signal runs recorded from the entry digit. Recovery runs are recorded on top of these. */
 export const RUNS = 10;
+/** After a losing signal run, this many runs are recorded as recoveries. */
+export const RECOVERY_RUNS = 3;
 /** A load signal whose entry digit has not printed after this many ticks is dropped. */
 export const ENTRY_WAIT = 50;
 const STRATEGY_KEY = 'signals.strategy';
@@ -173,10 +220,13 @@ const READINGS: Array<keyof Readings> = [
     'losingUsual',
 ];
 
-/** One line per record. Digit lists are space separated. */
+const result = (won: boolean) => (won ? 'win' : 'loss');
+
+/** One line per run, so signal and recovery runs can be filtered and counted directly. */
 export function toCsv(rows: Row[]): string {
     const keys = (Object.keys(FEATURE_NAMES) as Array<keyof Features>).filter(k => k !== 'entryDigit');
     const head = [
+        'record',
         'time',
         'symbol',
         'side',
@@ -185,27 +235,39 @@ export function toCsv(rows: Row[]): string {
         ...READINGS,
         'ticksWaited',
         'digitsBefore',
-        'runs',
-        'closingDigits',
-        'runsWon',
-        'runsRecorded',
+        'run',
+        'runType',
+        'recoveryStep',
+        'openDigit',
+        'closeDigit',
+        'signalResult',
+        'recoveryOver3',
+        'recoveryUnder6',
     ];
-    const lines = rows.map(r => [
-        new Date(r.at).toISOString(),
-        r.symbol,
-        r.side,
-        ...keys.map(k => r.features[k]),
-        r.entryDigit,
-        ...READINGS.map(k => r.readings[k] ?? ''),
-        r.waited,
-        r.before.join(' '),
-        toRuns([r.entryDigit, ...r.after])
-            .map(run => run.join('-'))
-            .join(' '),
-        r.closes.join(' '),
-        r.closes.filter(d => r.winners.includes(d)).length,
-        r.closes.length,
-    ]);
+    const lines = rows.flatMap((r, i) => {
+        const shared = [
+            i + 1,
+            new Date(r.at).toISOString(),
+            r.symbol,
+            r.side,
+            ...keys.map(k => r.features[k]),
+            r.entryDigit,
+            ...READINGS.map(k => r.readings[k] ?? ''),
+            r.waited,
+            r.before.join(' '),
+        ];
+        return labelRuns(r).map((run, n) => [
+            ...shared,
+            n + 1,
+            run.recovery ? 'recovery' : 'signal',
+            run.recovery || '',
+            run.open,
+            run.close,
+            run.recovery ? '' : result(run.won),
+            run.recovery ? result(run.over3) : '',
+            run.recovery ? result(run.under6) : '',
+        ]);
+    });
     return [head, ...lines].map(l => l.join(',')).join('\n');
 }
 
@@ -247,7 +309,9 @@ export class Journal {
         this.ready = db
             .get()
             .then(stored => {
-                this.rows = [...(stored ?? []), ...this.rows].slice(-KEEP);
+                // Records saved before recoveries counted every run as a signal run.
+                const kept = (stored ?? []).map(r => ({ ...r, closes: signalCloses(labelRuns(r)) }));
+                this.rows = [...kept, ...this.rows].slice(-KEEP);
             })
             .catch(() => {})
             .then(() => {
@@ -283,8 +347,10 @@ export class Journal {
         }
         row.after.push(digit);
         // Run 1 closes on the first tick after the entry digit, then every second tick.
-        if (row.after.length % 2 === 1) row.closes.push(digit);
-        if (row.closes.length < RUNS) return;
+        if (row.after.length % 2 !== 1) return;
+        const runs = labelRuns(row);
+        row.closes = signalCloses(runs);
+        if (!isComplete(runs)) return;
         this.watching.delete(row.symbol);
         this.rows = [...this.rows, row].slice(-KEEP);
         this.persist();
