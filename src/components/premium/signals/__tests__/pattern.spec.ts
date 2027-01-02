@@ -18,21 +18,47 @@ const row = (at: number, entryDigit: number, closes: number[]): Row => ({
         winners,
         before: Array.from({ length: 300 }, (_, i) => i % 10),
         guardOpen: true,
+        status: 'signal',
     }),
 });
 
 beforeEach(() => window.localStorage.clear());
 
-it('follows three back-to-back runs from the entry digit', () => {
-    const journal = new Journal();
-    journal.enter(row(1, 4, []));
-    [7, 0, 9, 0].forEach(d => journal.onTick('R_10', d));
-    journal.onTick('R_25', 1);
-    expect(journal.list()).toHaveLength(0);
-    journal.onTick('R_10', 1);
-    expect(journal.list()[0].closes).toEqual([7, 9, 1]);
-    expect(journal.list()[0].after).toEqual([7, 0, 9, 0, 1]);
-    expect(new Journal().list()).toHaveLength(1);
+const memory = (rows: Row[] = []) => {
+    let kept = rows;
+    return { get: async () => kept, set: (next: Row[]) => (kept = next), kept: () => kept };
+};
+
+const record = (journal: Journal, digits: number[], loadable: string | null) =>
+    digits.forEach(d => journal.onTick('R_10', d, loadable, () => row(1, 4, [])));
+
+it('records nothing until a Load button appears, then the next ten digits, once', async () => {
+    const db = memory();
+    const journal = new Journal(db);
+    await journal.ready;
+    record(journal, [1, 2, 3], null);
+    expect(journal.current()).toHaveLength(0);
+    record(journal, [5, 7, 0, 9, 0, 1, 2, 3, 4, 5, 6], 'Over 2');
+    expect(journal.list()[0].after).toEqual([7, 0, 9, 0, 1, 2, 3, 4, 5, 6]);
+    expect(journal.list()[0].closes).toEqual([0, 0, 2, 4, 6]);
+    // The button is still showing, so it is the same load signal.
+    record(journal, [1, 2], 'Over 2');
+    expect(journal.current()).toHaveLength(0);
+    expect(db.kept()).toHaveLength(1);
+});
+
+it('follows the digits after the button goes, and keeps earlier rows on reload', async () => {
+    const db = memory([row(0, 4, [9])]);
+    const journal = new Journal(db);
+    await journal.ready;
+    record(journal, [5], 'Over 2');
+    record(journal, [7, 8, 9], null);
+    expect(journal.current()[0].after).toEqual([7, 8, 9]);
+    record(journal, [1], 'Over 2');
+    expect(journal.list()).toHaveLength(2);
+    expect(journal.list()[1].after).toEqual([7, 8, 9, 1]);
+    journal.stop();
+    expect(db.kept()).toHaveLength(2);
 });
 
 it('trusts a pattern only when it also holds on signals it was not found on', () => {
@@ -65,4 +91,6 @@ it('judges a saved strategy only on later signals', () => {
         '1 2 3',
         '3',
     ]);
+    // The 9 after nothing: the entry digit 4 never printed.
+    expect([cell('entryDigitAt'), cell('wonAfterEntry')]).toEqual(['', '']);
 });

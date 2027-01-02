@@ -6,7 +6,7 @@ import { DEFAULT_SCAN_OPTIONS, rankOpportunities } from './core/lib/apex/scan';
 import type { MarketIntel } from './core/lib/apex/types';
 import { APEX_UNIVERSE } from './core/lib/apex/universe';
 import { derivBus } from './core/lib/deriv/tick-bus';
-import { buildCards, canLoad, isSignal, type MarketCard, tickSeconds } from './model';
+import { buildCards, canLoad, type Cell, isSignal, type MarketCard, tickSeconds } from './model';
 import { OneShot } from './one-shot';
 import { features, Journal, type Row, type Side, type Strategy } from './pattern';
 import { type SignalEvent, SignalRecord } from './record';
@@ -37,6 +37,7 @@ export type EngineSnapshot = {
     steady: Record<string, Steady | undefined>;
     /** Pattern lab: finished signals and the saved strategies. */
     journal: Row[];
+    recording: Row[];
     strategies: Strategy[];
 };
 
@@ -62,6 +63,7 @@ let snapshot: EngineSnapshot = {
     guard,
     steady: {},
     journal: journal.list(),
+    recording: journal.current(),
     strategies: journal.strategies(),
 };
 const listeners = new Set<() => void>();
@@ -99,6 +101,7 @@ function publish() {
         guard,
         steady: Object.fromEntries(cards.map(card => [card.symbol, leadSteady(card)])),
         journal: journal.list(),
+        recording: journal.current(),
         strategies: journal.strategies(),
     };
     listeners.forEach(l => l());
@@ -131,6 +134,38 @@ function analyse() {
     publish();
 }
 
+/** Pattern lab: a Load button appearing is recorded with the digits that follow. */
+function recordCard(card: MarketCard, lead: Cell, digits: number[]) {
+    const steady = leadSteady(card);
+    const loadable = canLoad(lead) && (!guard || steady?.open) ? lead.label : null;
+    journal.onTick(card.symbol, digits[digits.length - 1], loadable, () => ({
+        at: Date.now(),
+        side: lead.side,
+        winners: lead.winners,
+        symbol: card.symbol,
+        entryDigit: lead.entryDigit!,
+        before: digits.slice(-30),
+        readings: {
+            score: lead.score,
+            rank: lead.rank,
+            direction: lead.direction,
+            recent: lead.recent,
+            entryRate: lead.entryRate,
+            losingNow: steady?.now,
+            losingUsual: steady?.usual,
+        },
+        features: features({
+            contract: lead.label,
+            symbol: card.symbol,
+            entryDigit: lead.entryDigit!,
+            winners: lead.winners,
+            before: digits,
+            guardOpen: Boolean(steady?.open),
+            status: lead.state,
+        }),
+    }));
+}
+
 function start() {
     const unsubscribeCore = apexCore.subscribe(() => {});
     const unsubscribeTick = derivBus.onTick((symbol, tick) => {
@@ -143,40 +178,9 @@ function start() {
         oneShot.check();
         oneShot.onTick(symbol, digit);
         seen.set(symbol, (seen.get(symbol) ?? 0) + 1);
-        journal.onTick(symbol, digit);
         const open = Boolean(card && leadSteady(card)?.open);
-        record.onTick(symbol, digit, open).forEach(event => {
-            const side: Side = event.label.startsWith('Over') ? 'OVER' : 'UNDER';
-            const lead = card?.lead;
-            const same = lead?.label === event.label ? lead : undefined;
-            const steady = same && leadSteady(card!);
-            journal.enter({
-                symbol,
-                entryDigit: event.entryDigit,
-                before: digits.slice(-31, -1),
-                readings: {
-                    state: same?.state,
-                    score: same?.score,
-                    rank: same?.rank,
-                    direction: same?.direction,
-                    recent: same?.recent,
-                    entryRate: same?.entryRate,
-                    losingNow: steady?.now,
-                    losingUsual: steady?.usual,
-                },
-                at: Date.now(),
-                side,
-                winners: event.winners,
-                features: features({
-                    contract: event.label,
-                    symbol,
-                    entryDigit: event.entryDigit,
-                    winners: event.winners,
-                    before: digits.slice(0, -1),
-                    guardOpen: open,
-                }),
-            });
-        });
+        record.onTick(symbol, digit, open);
+        if (card?.lead) recordCard(card, card.lead, digits);
         cards = cards.map(card =>
             card.symbol === symbol
                 ? {
@@ -197,7 +201,7 @@ function start() {
         unsubscribeTick();
         unsubscribeCore();
         oneShot.cancel('You left the page. Nothing was bought.');
-        journal.dropOpen();
+        journal.stop();
     };
 }
 

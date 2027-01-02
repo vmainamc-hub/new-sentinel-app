@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import { engine, type EngineSnapshot } from './engine';
-import { ENTRY_RUNS, toRuns } from './entry-runs';
+import { toRuns } from './entry-runs';
 import {
     type Condition,
     FEATURE_NAMES,
     findStrategy,
     forward,
     MIN_SIGNALS,
+    NEXT_TICKS,
+    type Row,
     type Score,
     score,
     type Side,
@@ -19,7 +21,7 @@ const SHOWN_RUNS = 30;
 const describe = (conditions: Condition[]) => conditions.map(c => `${FEATURE_NAMES[c.key]}: ${c.value}`).join(' + ');
 const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : '–');
 const result = (s: Score) =>
-    `${s.signals} signals, won ${pct(s.wins, s.runs)} of runs (fair ${pct(s.expected, s.runs)})`;
+    `${s.signals} load signals, won ${pct(s.wins, s.runs)} of runs (fair ${pct(s.expected, s.runs)})`;
 
 const share = (list: number[], digit: number) =>
     list.length ? (list.filter(d => d === digit).length / list.length) * 100 : 0;
@@ -84,12 +86,32 @@ const Watch = ({ snap }: { snap: EngineSnapshot }) => {
     );
 };
 
+const Recorded = ({ row, name }: { row: Row; name: string }) => (
+    <li>
+        <span>
+            {name} · {row.features.contract} · {row.features.status}
+        </span>
+        <span className='sg__next'>
+            {row.after.map((d, i) => (
+                <b key={i} className={`sg__state--${row.winners.includes(d) ? 'ready' : 'blocked'}`}>
+                    {d}
+                </b>
+            ))}
+        </span>
+    </li>
+);
+
 const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
     const rows = snap.journal;
-    const findings = useMemo(() => (['OVER', 'UNDER'] as const).map(side => findStrategy(rows, side)), [rows]);
+    // Searching thousands of records is slow, so it runs only when asked.
+    const [findings, setFindings] = useState<Array<ReturnType<typeof findStrategy>>>([]);
+    const study = () => setFindings((['OVER', 'UNDER'] as const).map(side => findStrategy(rows, side)));
+    const name = (symbol: string) => snap.cards.find(c => c.symbol === symbol)?.name ?? symbol;
+    // The table is redrawn every 25 records, not on every tick.
+    const batch = rows.length < 100 ? rows.length : Math.floor(rows.length / 25);
     const groups = useMemo(
         () =>
-            (['entryDigit', 'recentWinners', 'losingDigits', 'guard', 'speed'] as const).map(key => ({
+            (['status', 'entryDigit', 'recentWinners', 'losingDigits', 'guard', 'speed'] as const).map(key => ({
                 key,
                 values: [...new Set(rows.map(r => r.features[key]))].sort().map(value => ({
                     value,
@@ -98,7 +120,7 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
                     ),
                 })),
             })),
-        [rows]
+        [batch] // eslint-disable-line react-hooks/exhaustive-deps
     );
 
     const download = () => {
@@ -118,10 +140,10 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
             <Watch snap={snap} />
 
             <section className='sg__record'>
-                <h2>Study the signals</h2>
+                <h2>Study the load signals</h2>
                 <p>
-                    {rows.length} signals recorded, each followed for {ENTRY_RUNS} runs from its entry digit. Keep the
-                    Signals page open to collect more.
+                    {rows.length} load signals saved. Each time a card&apos;s Load button appears, the next {NEXT_TICKS}{' '}
+                    digits are recorded. Keep the Signals page open to collect more.
                 </p>
                 <div className='sg__tabs'>
                     <button type='button' disabled={!rows.length} onClick={download}>
@@ -130,7 +152,7 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
                     <button
                         type='button'
                         disabled={!rows.length}
-                        onClick={() => window.confirm('Delete every recorded signal?') && engine.clearJournal()}
+                        onClick={() => window.confirm('Delete every recorded load signal?') && engine.clearJournal()}
                     >
                         Clear records
                     </button>
@@ -140,7 +162,7 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
                         <table className='sg__table'>
                             <thead>
                                 <tr>
-                                    <th>When the signal had</th>
+                                    <th>When the load signal had</th>
                                     <th>Over: runs won</th>
                                     <th>Under: runs won</th>
                                 </tr>
@@ -169,7 +191,28 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
             </section>
 
             <section className='sg__record'>
+                <h2>Being recorded now</h2>
+                <ul>
+                    {snap.recording.map(row => (
+                        <Recorded key={row.symbol} row={row} name={name(row.symbol)} />
+                    ))}
+                </ul>
+                <h2>Last saved</h2>
+                <ul>
+                    {rows
+                        .slice(-10)
+                        .reverse()
+                        .map(row => (
+                            <Recorded key={`${row.symbol}${row.at}`} row={row} name={name(row.symbol)} />
+                        ))}
+                </ul>
+            </section>
+
+            <section className='sg__record'>
                 <h2>Strategy</h2>
+                <button type='button' onClick={study}>
+                    Search for a strategy
+                </button>
                 {(['OVER', 'UNDER'] as const).map((side: Side, i) => {
                     const found = findings[i];
                     const saved = snap.strategies.find(s => s.side === side);
@@ -181,8 +224,10 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
                             {!found ? (
                                 <p>
                                     {count < MIN_SIGNALS
-                                        ? `Needs ${MIN_SIGNALS} recorded signals; has ${count}.`
-                                        : 'Nothing has done better than fair yet.'}
+                                        ? `Needs ${MIN_SIGNALS} load signals; has ${count}.`
+                                        : findings.length
+                                          ? 'Nothing has done better than fair yet.'
+                                          : 'Not searched yet.'}
                                 </p>
                             ) : (
                                 <>
@@ -211,7 +256,7 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
                             {saved && live && (
                                 <>
                                     <p>Saved: {describe(saved.conditions)}</p>
-                                    <p>Since saving: {live.signals ? result(live) : 'no matching signal yet'}</p>
+                                    <p>Since saving: {live.signals ? result(live) : 'no matching load signal yet'}</p>
                                     <button type='button' onClick={() => engine.removeStrategy(side)}>
                                         Remove
                                     </button>

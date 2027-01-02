@@ -1,9 +1,10 @@
-// PATTERN LAB. Records what each signal did, then looks for conditions that did better than a fair feed.
-// It only reads signals: it never creates, changes or blocks one.
+// PATTERN LAB. Records each load signal (a card's Load button appearing) with the digits that came next, then
+// looks for conditions that did better than a fair feed. It only reads the cards: it never creates, changes or
+// blocks a signal.
 //
 // A strategy is found on the older two thirds of the journal and checked on the newer third it never saw. Once
 // saved it is judged only on signals that arrive afterwards.
-import { ENTRY_RUNS } from './entry-runs';
+import localforage from 'localforage';
 import { NOW_TICKS, readLosers, USUAL_TICKS } from './steady';
 
 export type Side = 'OVER' | 'UNDER';
@@ -17,10 +18,10 @@ export type Features = {
     recentWinners: 'cold' | 'usual' | 'hot';
     losingDigits: 'falling' | 'level' | 'rising' | 'unknown';
     guard: 'passed' | 'held';
+    status: string;
 };
 
 export type Readings = {
-    state?: string;
     score?: number;
     rank?: number;
     direction?: string | null;
@@ -35,16 +36,16 @@ export type Row = {
     side: Side;
     winners: number[];
     features: Features;
-    /** The closing digit of each of the runs that followed the entry digit. */
+    /** The closing digit of each run that followed: the 2nd, 4th, 6th … of `after`. */
     closes: number[];
     /** Raw material for study outside the app. */
     symbol: string;
     entryDigit: number;
-    /** Up to 30 digits before the entry digit, oldest first. */
+    /** Up to 30 digits seen when the record started, oldest first. */
     before: number[];
-    /** Every digit after it, opening and closing ticks alike. */
+    /** The digits that came next, opening and closing ticks alike. */
     after: number[];
-    /** What the card said about the signal when its entry digit printed. */
+    /** The card's other figures when the record started. */
     readings: Readings;
 };
 
@@ -56,6 +57,7 @@ export const FEATURE_NAMES: Record<keyof Features, string> = {
     recentWinners: 'Winners in the last 10',
     losingDigits: 'Losing digits',
     guard: 'Steady guard',
+    status: 'Card status',
 };
 
 export type Condition = { key: keyof Features; value: string };
@@ -68,8 +70,9 @@ const MIN_FOUND = 40;
 const MIN_CHECK = 20;
 /** Standard errors above fair needed on the unseen signals. */
 const PASS_Z = 2;
-const KEEP = 3000;
-const JOURNAL_KEY = 'signals.journal';
+const KEEP = 20000;
+/** Digits recorded after each card: five runs. */
+export const NEXT_TICKS = 10;
 const STRATEGY_KEY = 'signals.strategy';
 
 export function features(input: {
@@ -77,9 +80,10 @@ export function features(input: {
     symbol: string;
     entryDigit: number;
     winners: number[];
-    /** Digits up to, not including, the entry digit. */
+    /** Digits seen when the record starts. */
     before: number[];
     guardOpen: boolean;
+    status: string;
 }): Features {
     const { before, winners } = input;
     const last = before.slice(-10);
@@ -96,6 +100,7 @@ export function features(input: {
         recentWinners: wins <= fair - 2 ? 'cold' : wins >= fair + 2 ? 'hot' : 'usual',
         losingDigits: !known ? 'unknown' : drift > 3 ? 'rising' : drift < -3 ? 'falling' : 'level',
         guard: input.guardOpen ? 'passed' : 'held',
+        status: input.status,
     };
 }
 
@@ -153,7 +158,6 @@ export const forward = (rows: Row[], s: Strategy) =>
     score(rows.filter(r => r.side === s.side && r.at > s.savedAt && matches(r.features, s.conditions)));
 
 const READINGS: Array<keyof Readings> = [
-    'state',
     'score',
     'rank',
     'direction',
@@ -163,7 +167,15 @@ const READINGS: Array<keyof Readings> = [
     'losingUsual',
 ];
 
-/** One line per signal. Digit lists are space separated. */
+/** Where the entry digit first printed (1 = next tick) and whether the tick after it won. */
+function afterEntry(row: Row): [at: number | '', won: 0 | 1 | ''] {
+    const i = row.after.indexOf(row.entryDigit);
+    if (i < 0) return ['', ''];
+    const next = row.after[i + 1];
+    return [i + 1, next === undefined ? '' : row.winners.includes(next) ? 1 : 0];
+}
+
+/** One line per record. Digit lists are space separated. */
 export function toCsv(rows: Row[]): string {
     const keys = (Object.keys(FEATURE_NAMES) as Array<keyof Features>).filter(k => k !== 'entryDigit');
     const head = [
@@ -178,6 +190,8 @@ export function toCsv(rows: Row[]): string {
         'closingDigits',
         'runsWon',
         'runs',
+        'entryDigitAt',
+        'wonAfterEntry',
     ];
     const lines = rows.map(r => [
         new Date(r.at).toISOString(),
@@ -191,6 +205,7 @@ export function toCsv(rows: Row[]): string {
         r.closes.join(' '),
         r.closes.filter(d => r.winners.includes(d)).length,
         r.closes.length,
+        ...afterEntry(r),
     ]);
     return [head, ...lines].map(l => l.join(',')).join('\n');
 }
@@ -210,38 +225,82 @@ const store = (key: string, value: unknown) => {
     }
 };
 
-type Open = { row: Row };
+export type RowStore = { get: () => Promise<Row[] | null>; set: (rows: Row[]) => unknown };
+
+// IndexedDB through localforage: room for far more rows than localStorage.
+const database = (): RowStore => {
+    const db = localforage.createInstance({ name: 'signal-patterns' });
+    return { get: () => db.getItem<Row[]>('rows'), set: rows => db.setItem('rows', rows) };
+};
+
+export type NewRow = Omit<Row, 'closes' | 'after'>;
 
 export class Journal {
-    private rows: Row[] = load<Row[]>(JOURNAL_KEY, []);
-    private open: Open[] = [];
+    private rows: Row[] = [];
+    private watching = new Map<string, Row>();
+    /** The contract each market is offering to load, so one appearance is recorded once. */
+    private showing = new Map<string, string>();
     private saved: Strategy[] = load<Strategy[]>(STRATEGY_KEY, []);
+    private loaded = false;
+    readonly ready: Promise<void>;
 
-    /** Call when a signal's entry digit has just printed. */
-    enter(row: Omit<Row, 'closes' | 'after'>) {
-        this.open.push({ row: { ...row, closes: [], after: [] } });
+    constructor(private db: RowStore = database()) {
+        this.ready = db
+            .get()
+            .then(stored => {
+                this.rows = [...(stored ?? []), ...this.rows].slice(-KEEP);
+            })
+            .catch(() => {})
+            .then(() => {
+                this.loaded = true;
+            });
     }
 
-    /** Runs are back to back: the closing digit is the 1st, 3rd, 5th … tick after the entry digit. */
-    onTick(symbol: string, digit: number) {
-        this.open.forEach(({ row }) => {
-            if (row.symbol !== symbol) return;
-            row.after.push(digit);
-            if (row.after.length % 2 === 1) row.closes.push(digit);
-        });
-        const done = this.open.filter(o => o.row.closes.length >= ENTRY_RUNS);
-        if (!done.length) return;
-        this.open = this.open.filter(o => o.row.closes.length < ENTRY_RUNS);
-        this.rows = [...this.rows, ...done.map(o => o.row)].slice(-KEEP);
-        store(JOURNAL_KEY, this.rows);
+    /**
+     * One new tick on a market. `loadable` is the contract whose Load buttons are showing, or null. A record
+     * starts each time they appear and follows the next digits even if they disappear again.
+     */
+    onTick(symbol: string, digit: number, loadable: string | null, card: () => NewRow) {
+        const open = this.watching.get(symbol);
+        if (open) {
+            open.after.push(digit);
+            if (open.after.length % 2 === 0) open.closes.push(digit);
+            if (open.after.length >= NEXT_TICKS) this.finish(symbol);
+        }
+        if (loadable === null) {
+            this.showing.delete(symbol);
+        } else if (this.showing.get(symbol) !== loadable) {
+            this.showing.set(symbol, loadable);
+            this.finish(symbol);
+            this.watching.set(symbol, { ...card(), closes: [], after: [] });
+        }
     }
 
-    /** Ticks were missed, so unfinished signals cannot be followed. */
-    dropOpen() {
-        this.open = [];
+    private finish(symbol: string) {
+        const row = this.watching.get(symbol);
+        this.watching.delete(symbol);
+        // A record cut short before one whole run says nothing.
+        if (!row || !row.closes.length) return;
+        this.rows = [...this.rows, row].slice(-KEEP);
+        this.persist();
+    }
+
+    private persist() {
+        // Never write before the stored rows are back, or they would be lost.
+        if (!this.loaded) return;
+        void Promise.resolve(this.db.set(this.rows)).catch(() => {});
+    }
+
+    /** Ticks will be missed, so keep whole runs already seen and start afresh. */
+    stop() {
+        [...this.watching.keys()].forEach(symbol => this.finish(symbol));
+        this.showing.clear();
+        this.persist();
     }
 
     list = () => this.rows;
+    /** Records still collecting their next digits. */
+    current = () => [...this.watching.values()];
     strategies = () => this.saved;
 
     save(strategy: Strategy) {
@@ -256,7 +315,7 @@ export class Journal {
 
     clear() {
         this.rows = [];
-        this.open = [];
-        store(JOURNAL_KEY, this.rows);
+        this.watching.clear();
+        this.persist();
     }
 }

@@ -202,6 +202,11 @@
             border-bottom: 1px solid var(--sg-line);
         }
     }
+    &__next {
+        display: flex;
+        gap: 5px;
+        flex: none !important;
+    }
     &__strategy {
         display: flex;
         flex-direction: column;
