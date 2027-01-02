@@ -73,7 +73,9 @@ export class SignalRecord {
         return fresh;
     }
 
-    onTick(symbol: string, digit: number, steady = false) {
+    /** Returns the signals whose entry digit printed on this tick. */
+    onTick(symbol: string, digit: number, steady = false): SignalEvent[] {
+        const entered: SignalEvent[] = [];
         this.events = this.events.map(e => {
             if (e.symbol !== symbol) return e;
             if (e.status === 'entered') {
@@ -82,10 +84,15 @@ export class SignalRecord {
                 return { ...e, status: won ? 'won' : 'lost', result: digit };
             }
             if (e.status !== 'waiting') return e;
-            if (digit === e.entryDigit) return { ...e, status: 'entered', steady };
+            if (digit === e.entryDigit) {
+                const next: SignalEvent = { ...e, status: 'entered', steady };
+                entered.push(next);
+                return next;
+            }
             const waited = e.waited + 1;
             return { ...e, waited, status: waited >= ENTRY_WAIT_TICKS ? 'expired' : 'waiting' };
         });
+        return entered;
     }
 
     /** Running totals that survive a reload, so the gate can be judged on its results. */

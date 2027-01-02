@@ -8,6 +8,7 @@ import { APEX_UNIVERSE } from './core/lib/apex/universe';
 import { derivBus } from './core/lib/deriv/tick-bus';
 import { buildCards, canLoad, isSignal, type MarketCard, tickSeconds } from './model';
 import { OneShot } from './one-shot';
+import { features, Journal, type Row, type Side, type Strategy } from './pattern';
 import { type SignalEvent, SignalRecord } from './record';
 import { type Steady, SteadyGate } from './steady';
 
@@ -34,10 +35,16 @@ export type EngineSnapshot = {
     guard: boolean;
     /** The gate's reading for the contract on each market's card. */
     steady: Record<string, Steady | undefined>;
+    /** Pattern lab: finished signals and the saved strategies. */
+    journal: Row[];
+    strategies: Strategy[];
 };
 
 const record = new SignalRecord();
 const gate = new SteadyGate();
+const journal = new Journal();
+/** Ticks seen per market while open, to keep the watch view's run pairs fixed. */
+const seen = new Map<string, number>();
 let guard = readGuard();
 const cellKey = (symbol: string, contractId: string) => `${symbol}:${contractId}`;
 const leadSteady = (card: MarketCard) =>
@@ -54,6 +61,8 @@ let snapshot: EngineSnapshot = {
     updatedAt: 0,
     guard,
     steady: {},
+    journal: journal.list(),
+    strategies: journal.strategies(),
 };
 const listeners = new Set<() => void>();
 let stopCore: (() => void) | null = null;
@@ -89,6 +98,8 @@ function publish() {
         updatedAt: Date.now(),
         guard,
         steady: Object.fromEntries(cards.map(card => [card.symbol, leadSteady(card)])),
+        journal: journal.list(),
+        strategies: journal.strategies(),
     };
     listeners.forEach(l => l());
 }
@@ -131,7 +142,25 @@ function start() {
         card?.cells.forEach(cell => gate.tick(cellKey(symbol, cell.contractId), canLoad(cell), digits, cell.winners));
         oneShot.check();
         oneShot.onTick(symbol, digit);
-        record.onTick(symbol, digit, Boolean(card && leadSteady(card)?.open));
+        seen.set(symbol, (seen.get(symbol) ?? 0) + 1);
+        journal.onTick(symbol, digit);
+        const open = Boolean(card && leadSteady(card)?.open);
+        record.onTick(symbol, digit, open).forEach(event => {
+            const side: Side = event.label.startsWith('Over') ? 'OVER' : 'UNDER';
+            journal.enter(symbol, {
+                at: Date.now(),
+                side,
+                winners: event.winners,
+                features: features({
+                    contract: event.label,
+                    symbol,
+                    entryDigit: event.entryDigit,
+                    winners: event.winners,
+                    before: digits.slice(0, -1),
+                    guardOpen: open,
+                }),
+            });
+        });
         cards = cards.map(card =>
             card.symbol === symbol
                 ? {
@@ -152,11 +181,29 @@ function start() {
         unsubscribeTick();
         unsubscribeCore();
         oneShot.cancel('You left the page. Nothing was bought.');
+        journal.dropOpen();
     };
 }
 
 export const engine = {
     getSnapshot: () => snapshot,
+    digits: (symbol: string): number[] => derivBus.getDigits(symbol),
+    /** 0 or 1: where to start pairing so that a run keeps its two digits as new ticks arrive. */
+    pairOffset(symbol: string): number {
+        return (derivBus.getDigits(symbol).length - (seen.get(symbol) ?? 0)) & 1;
+    },
+    saveStrategy(strategy: Strategy) {
+        journal.save(strategy);
+        publish();
+    },
+    removeStrategy(side: Side) {
+        journal.remove(side);
+        publish();
+    },
+    clearJournal() {
+        journal.clear();
+        publish();
+    },
     setGuard(on: boolean) {
         guard = on;
         try {

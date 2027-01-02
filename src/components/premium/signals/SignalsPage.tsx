@@ -12,6 +12,7 @@ import {
     RECENT_TICKS,
 } from './model';
 import { MIN_STAKE } from './one-shot';
+import PatternLab from './PatternLab';
 import { type BotForm, lossesBeforeStop, parseSettings, readForm, type Recovery, saveForm } from './settings';
 import { type Steady, STEADY_TICKS } from './steady';
 import './signals.scss';
@@ -243,6 +244,7 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
     const [filter, setFilter] = useState<Filter>('all');
     const [side, setSide] = useState<'BOTH' | 'OVER' | 'UNDER'>('BOTH');
     const [open, setOpen] = useState<string | null>(null);
+    const [view, setView] = useState<'signals' | 'lab'>('signals');
     const [loadError, setLoadError] = useState('');
     const [form, setForm] = useState(readForm);
     const { settings, error: settingsError } = parseSettings(form);
@@ -313,7 +315,17 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
                 </span>
             </header>
 
-            <div className='sg__bar'>
+            <div className='sg__tabs sg__views'>
+                {(['signals', 'lab'] as const).map(v => (
+                    <button key={v} type='button' aria-pressed={view === v} onClick={() => setView(v)}>
+                        {v === 'signals' ? 'Signals' : 'Pattern lab'}
+                    </button>
+                ))}
+            </div>
+
+            {view === 'lab' && <PatternLab snap={snap} />}
+
+            <div className='sg__bar' hidden={view !== 'signals'}>
                 <div className='sg__tabs'>
                     {FILTERS.map(f => (
                         <button key={f.id} type='button' aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
@@ -346,160 +358,166 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
                 </div>
             </div>
 
-            <section className='sg__settings' aria-labelledby='sg-settings'>
-                <h2 id='sg-settings'>Bot settings</h2>
-                <div className='sg__fields'>
-                    <label>
-                        Stake
-                        <input
-                            type='number'
-                            inputMode='decimal'
-                            min={MIN_STAKE}
-                            step='0.05'
-                            disabled={trade.phase !== 'idle'}
-                            value={form.stake}
-                            onChange={e => edit({ stake: e.target.value })}
-                        />
-                    </label>
-                    <label>
-                        Take profit
-                        <input
-                            type='number'
-                            inputMode='decimal'
-                            min='0'
-                            step='0.5'
-                            value={form.takeProfit}
-                            onChange={e => edit({ takeProfit: e.target.value })}
-                        />
-                    </label>
-                    <label>
-                        Stop loss
-                        <input
-                            type='number'
-                            inputMode='decimal'
-                            min='0'
-                            step='0.5'
-                            value={form.stopLoss}
-                            onChange={e => edit({ stopLoss: e.target.value })}
-                        />
-                    </label>
-                    <label>
-                        After a loss
-                        <select value={form.recovery} onChange={e => edit({ recovery: e.target.value as Recovery })}>
-                            <option value='split'>Split recovery</option>
-                            <option value='multiply'>Martingale</option>
-                            <option value='off'>Same stake</option>
-                        </select>
-                    </label>
-                    {form.recovery === 'split' && (
+            <div hidden={view !== 'signals'}>
+                <section className='sg__settings' aria-labelledby='sg-settings'>
+                    <h2 id='sg-settings'>Bot settings</h2>
+                    <div className='sg__fields'>
                         <label>
-                            Recovery wins
+                            Stake
                             <input
                                 type='number'
                                 inputMode='decimal'
-                                min='1'
-                                step='1'
-                                value={form.splitParts}
-                                onChange={e => edit({ splitParts: e.target.value })}
+                                min={MIN_STAKE}
+                                step='0.05'
+                                disabled={trade.phase !== 'idle'}
+                                value={form.stake}
+                                onChange={e => edit({ stake: e.target.value })}
                             />
                         </label>
-                    )}
-                    {form.recovery === 'multiply' && (
                         <label>
-                            Multiplier
+                            Take profit
                             <input
                                 type='number'
                                 inputMode='decimal'
-                                min='1.1'
-                                step='0.1'
-                                value={form.multiplier}
-                                onChange={e => edit({ multiplier: e.target.value })}
+                                min='0'
+                                step='0.5'
+                                value={form.takeProfit}
+                                onChange={e => edit({ takeProfit: e.target.value })}
                             />
                         </label>
-                    )}
-                </div>
-                <p className={settingsError ? 'sg__state--blocked' : undefined} role='status'>
-                    {settings
-                        ? `Loaded into the bot with every signal. From a fresh start, ${lossesBeforeStop(settings)} losses in a row reach your stop loss limit.`
-                        : settingsError}
-                </p>
-            </section>
+                        <label>
+                            Stop loss
+                            <input
+                                type='number'
+                                inputMode='decimal'
+                                min='0'
+                                step='0.5'
+                                value={form.stopLoss}
+                                onChange={e => edit({ stopLoss: e.target.value })}
+                            />
+                        </label>
+                        <label>
+                            After a loss
+                            <select
+                                value={form.recovery}
+                                onChange={e => edit({ recovery: e.target.value as Recovery })}
+                            >
+                                <option value='split'>Split recovery</option>
+                                <option value='multiply'>Martingale</option>
+                                <option value='off'>Same stake</option>
+                            </select>
+                        </label>
+                        {form.recovery === 'split' && (
+                            <label>
+                                Recovery wins
+                                <input
+                                    type='number'
+                                    inputMode='decimal'
+                                    min='1'
+                                    step='1'
+                                    value={form.splitParts}
+                                    onChange={e => edit({ splitParts: e.target.value })}
+                                />
+                            </label>
+                        )}
+                        {form.recovery === 'multiply' && (
+                            <label>
+                                Multiplier
+                                <input
+                                    type='number'
+                                    inputMode='decimal'
+                                    min='1.1'
+                                    step='0.1'
+                                    value={form.multiplier}
+                                    onChange={e => edit({ multiplier: e.target.value })}
+                                />
+                            </label>
+                        )}
+                    </div>
+                    <p className={settingsError ? 'sg__state--blocked' : undefined} role='status'>
+                        {settings
+                            ? `Loaded into the bot with every signal. From a fresh start, ${lossesBeforeStop(settings)} losses in a row reach your stop loss limit.`
+                            : settingsError}
+                    </p>
+                </section>
 
-            {trade.message && (
-                <div className={`sg__notice sg__notice--${trade.tone}`} role='status'>
-                    <span>{trade.message}</span>
-                    {trade.phase === 'armed' && (
-                        <button type='button' onClick={() => oneShot.cancel()}>
-                            Cancel
-                        </button>
-                    )}
-                </div>
-            )}
+                {trade.message && (
+                    <div className={`sg__notice sg__notice--${trade.tone}`} role='status'>
+                        <span>{trade.message}</span>
+                        {trade.phase === 'armed' && (
+                            <button type='button' onClick={() => oneShot.cancel()}>
+                                Cancel
+                            </button>
+                        )}
+                    </div>
+                )}
 
-            {loadError && (
-                <div className='sg__notice sg__notice--error' role='alert'>
-                    <span>{loadError}</span>
-                </div>
-            )}
+                {loadError && (
+                    <div className='sg__notice sg__notice--error' role='alert'>
+                        <span>{loadError}</span>
+                    </div>
+                )}
 
-            {snap.cards.length > 0 && !snap.cards.some(inFilter) && (
-                <p className='sg__empty'>No market matches this filter right now.</p>
-            )}
+                {snap.cards.length > 0 && !snap.cards.some(inFilter) && (
+                    <p className='sg__empty'>No market matches this filter right now.</p>
+                )}
 
-            <div className='sg__grid'>
-                {snap.cards.map(card => (
-                    <Card
-                        key={card.symbol}
-                        card={card}
-                        dimmed={!inFilter(card)}
-                        steady={snap.steady[card.symbol]}
-                        guard={snap.guard}
-                        open={open === card.symbol}
-                        onOpen={() => setOpen(open === card.symbol ? null : card.symbol)}
-                        onTrade={onTrade(card)}
-                        onLoad={onLoad(card)}
-                        armed={trade.phase === 'armed' && trade.order?.symbol === card.symbol}
-                        busy={trade.phase === 'buying'}
-                    />
-                ))}
-            </div>
-
-            <section className='sg__record'>
-                <h2>Signal record</h2>
-                <p>
-                    {settled
-                        ? `${won} of ${settled} signals won on paper. A fair feed would give these contracts about ${expected.toFixed(1)}.`
-                        : 'Each signal is followed on paper from its entry digit, so you can judge it before staking. Nothing has settled yet.'}
-                </p>
-                <p>
-                    {(['steady', 'held'] as const)
-                        .map(k => {
-                            const t = snap.tally[k];
-                            const name = k === 'steady' ? 'Passed the steady guard' : 'Would have been held';
-                            return `${name}: ${t.won} of ${t.settled} won (fair about ${t.expected.toFixed(1)})`;
-                        })
-                        .join('. ')}
-                    .
-                </p>
-                <ul>
-                    {snap.events.map(e => (
-                        <li key={e.id}>
-                            <time>{new Date(e.at).toLocaleTimeString()}</time>
-                            <span>
-                                {e.name} · {e.label} on {e.entryDigit}
-                            </span>
-                            <b className={`sg__event--${e.status}`}>
-                                {EVENT_TEXT[e.status]}
-                                {e.result === null ? '' : ` (${e.result})`}
-                            </b>
-                        </li>
+                <div className='sg__grid'>
+                    {snap.cards.map(card => (
+                        <Card
+                            key={card.symbol}
+                            card={card}
+                            dimmed={!inFilter(card)}
+                            steady={snap.steady[card.symbol]}
+                            guard={snap.guard}
+                            open={open === card.symbol}
+                            onOpen={() => setOpen(open === card.symbol ? null : card.symbol)}
+                            onTrade={onTrade(card)}
+                            onLoad={onLoad(card)}
+                            armed={trade.phase === 'armed' && trade.order?.symbol === card.symbol}
+                            busy={trade.phase === 'buying'}
+                        />
                     ))}
-                </ul>
-                <p className='sg__muted'>
-                    Deriv volatility ticks are random. A signal means the rules are met, not that the next digit is
-                    known. Each press buys one 1-tick contract at your stake, with no repeats and no stake increases.
-                </p>
-            </section>
+                </div>
+
+                <section className='sg__record'>
+                    <h2>Signal record</h2>
+                    <p>
+                        {settled
+                            ? `${won} of ${settled} signals won on paper. A fair feed would give these contracts about ${expected.toFixed(1)}.`
+                            : 'Each signal is followed on paper from its entry digit, so you can judge it before staking. Nothing has settled yet.'}
+                    </p>
+                    <p>
+                        {(['steady', 'held'] as const)
+                            .map(k => {
+                                const t = snap.tally[k];
+                                const name = k === 'steady' ? 'Passed the steady guard' : 'Would have been held';
+                                return `${name}: ${t.won} of ${t.settled} won (fair about ${t.expected.toFixed(1)})`;
+                            })
+                            .join('. ')}
+                        .
+                    </p>
+                    <ul>
+                        {snap.events.map(e => (
+                            <li key={e.id}>
+                                <time>{new Date(e.at).toLocaleTimeString()}</time>
+                                <span>
+                                    {e.name} · {e.label} on {e.entryDigit}
+                                </span>
+                                <b className={`sg__event--${e.status}`}>
+                                    {EVENT_TEXT[e.status]}
+                                    {e.result === null ? '' : ` (${e.result})`}
+                                </b>
+                            </li>
+                        ))}
+                    </ul>
+                    <p className='sg__muted'>
+                        Deriv volatility ticks are random. A signal means the rules are met, not that the next digit is
+                        known. Each press buys one 1-tick contract at your stake, with no repeats and no stake
+                        increases.
+                    </p>
+                </section>
+            </div>
         </section>
     );
 };

@@ -123,6 +123,93 @@
             background: var(--sg-bg);
         }
     }
+    [hidden] {
+        display: none !important;
+    }
+    &__views {
+        margin-top: 12px;
+    }
+    &__pick {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 10px 0;
+
+        select {
+            background: var(--sg-bg);
+        }
+    }
+    &__runs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin: 8px 0 14px;
+    }
+    &__run {
+        display: flex;
+        gap: 5px;
+        padding: 3px 7px;
+        border: 1px solid var(--sg-line);
+        border-radius: 6px;
+
+        &--win {
+            background: rgba(31, 157, 107, 0.18);
+            border-color: var(--sg-green);
+        }
+        &--loss {
+            background: rgba(217, 72, 110, 0.18);
+            border-color: var(--sg-red);
+        }
+    }
+    &__bars {
+        display: grid;
+        grid-template-columns: repeat(10, 1fr);
+        gap: 4px;
+        margin-top: 8px;
+        text-align: center;
+    }
+    &__col {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 3px;
+
+        i {
+            width: 70%;
+            background: var(--sg-muted);
+            border-radius: 3px 3px 0 0;
+        }
+        &--win i {
+            background: var(--sg-green);
+        }
+        &--loss i {
+            background: var(--sg-red);
+        }
+    }
+    &__scroll {
+        overflow-x: auto;
+        margin: 8px 0;
+    }
+    &__table {
+        width: 100%;
+        border-collapse: collapse;
+
+        th,
+        td {
+            text-align: left;
+            padding: 4px 6px;
+            border-bottom: 1px solid var(--sg-line);
+        }
+    }
+    &__strategy {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 5px;
+        padding: 10px 0;
+        border-bottom: 1px solid var(--sg-line);
+    }
     &__live {
         border: 1px solid var(--sg-line);
         border-radius: 999px;

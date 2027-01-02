@@ -1,0 +1,52 @@
+import { features, findStrategy, forward, Journal, MIN_SIGNALS, type Row, score, toCsv } from '../pattern';
+
+const winners = [3, 4, 5, 6, 7, 8, 9];
+const row = (at: number, entryDigit: number, closes: number[]): Row => ({
+    at,
+    side: 'OVER',
+    winners,
+    closes,
+    features: features({
+        contract: 'Over 2',
+        symbol: 'R_10',
+        entryDigit,
+        winners,
+        before: Array.from({ length: 300 }, (_, i) => i % 10),
+        guardOpen: true,
+    }),
+});
+
+beforeEach(() => window.localStorage.clear());
+
+it('follows three back-to-back runs from the entry digit', () => {
+    const journal = new Journal();
+    journal.enter('R_10', { ...row(1, 4, []), at: 1 });
+    [7, 0, 9, 0].forEach(d => journal.onTick('R_10', d));
+    journal.onTick('R_25', 1);
+    expect(journal.list()).toHaveLength(0);
+    journal.onTick('R_10', 1);
+    expect(journal.list()[0].closes).toEqual([7, 9, 1]);
+    expect(new Journal().list()).toHaveLength(1);
+});
+
+it('trusts a pattern only when it also holds on signals it was not found on', () => {
+    // Entry digit 4 wins every run and entry digit 6 loses every run, early and late alike.
+    const real = Array.from({ length: 300 }, (_, i) => row(i, i % 2 ? 6 : 4, i % 2 ? [0, 0, 0] : [9, 9, 9]));
+    const found = findStrategy(real, 'OVER')!;
+    expect(found.conditions).toContainEqual({ key: 'entryDigit', value: '4' });
+    expect(found.holds).toBe(true);
+
+    // The same pattern that disappears in the newer third must be rejected.
+    const faded = real.map((r, i) => (i < 200 ? r : { ...r, closes: i % 2 ? [9, 9, 9] : [0, 0, 0] }));
+    expect(findStrategy(faded, 'OVER')!.holds).toBe(false);
+    expect(findStrategy(real.slice(0, MIN_SIGNALS - 1), 'OVER')).toBeNull();
+    expect(findStrategy(real, 'UNDER')).toBeNull();
+});
+
+it('judges a saved strategy only on later signals', () => {
+    const rows = [row(1, 4, [9, 9, 9]), row(10, 4, [0, 9, 9]), row(11, 6, [9, 9, 9])];
+    const saved = { side: 'OVER' as const, conditions: [{ key: 'entryDigit' as const, value: '4' }], savedAt: 5 };
+    expect(forward(rows, saved)).toMatchObject({ signals: 1, runs: 3, wins: 2 });
+    expect(score(rows).runs).toBe(9);
+    expect(toCsv(rows).split('\n')).toHaveLength(4);
+});
