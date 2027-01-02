@@ -9,20 +9,39 @@ import { derivBus } from './core/lib/deriv/tick-bus';
 import { buildCards, canLoad, isSignal, type MarketCard, tickSeconds } from './model';
 import { OneShot } from './one-shot';
 import { type SignalEvent, SignalRecord } from './record';
+import { type Steady, SteadyGate } from './steady';
 
 const REFRESH_MS = 2000;
+const GUARD_KEY = 'signals.guard';
+const readGuard = () => {
+    try {
+        return window.localStorage.getItem(GUARD_KEY) !== 'off';
+    } catch {
+        return true;
+    }
+};
 
 export type EngineSnapshot = {
     status: 'idle' | 'connecting' | 'live' | 'error';
     cards: MarketCard[];
     events: SignalEvent[];
     summary: ReturnType<SignalRecord['summary']>;
+    tally: ReturnType<SignalRecord['tally']>;
     /** Counts up each time a market shows a new signal. */
     signalCount: number;
     updatedAt: number;
+    /** Whether loading and trading wait for the steady gate. */
+    guard: boolean;
+    /** The gate's reading for the contract on each market's card. */
+    steady: Record<string, Steady | undefined>;
 };
 
 const record = new SignalRecord();
+const gate = new SteadyGate();
+let guard = readGuard();
+const cellKey = (symbol: string, contractId: string) => `${symbol}:${contractId}`;
+const leadSteady = (card: MarketCard) =>
+    card.lead ? gate.read(cellKey(card.symbol, card.lead.contractId)) : undefined;
 let cards: MarketCard[] = [];
 let signalCount = 0;
 let snapshot: EngineSnapshot = {
@@ -30,8 +49,11 @@ let snapshot: EngineSnapshot = {
     cards,
     events: [],
     summary: record.summary(),
+    tally: record.tally(),
     signalCount,
     updatedAt: 0,
+    guard,
+    steady: {},
 };
 const listeners = new Set<() => void>();
 let stopCore: (() => void) | null = null;
@@ -49,6 +71,7 @@ export const oneShot = new OneShot({
             canLoad(lead) &&
             lead.label === order.label &&
             lead.entryDigit === order.entryDigit &&
+            (!guard || gate.read(cellKey(order.symbol, lead.contractId))?.open) &&
             apexCore.getStatus() === 'live'
         );
     },
@@ -61,8 +84,11 @@ function publish() {
         cards,
         events: record.list(),
         summary: record.summary(),
+        tally: record.tally(),
         signalCount,
         updatedAt: Date.now(),
+        guard,
+        steady: Object.fromEntries(cards.map(card => [card.symbol, leadSteady(card)])),
     };
     listeners.forEach(l => l());
 }
@@ -88,6 +114,7 @@ function analyse() {
         symbol => leads.get(symbol),
         (symbol, contractId) => entries.get(`${symbol}:${contractId}`)
     );
+    cards.forEach(card => card.cells.forEach(cell => gate.check(cellKey(card.symbol, cell.contractId), canLoad(cell))));
     signalCount += record.observe(cards, Date.now()).length;
     oneShot.check();
     publish();
@@ -99,8 +126,12 @@ function start() {
         const digits = derivBus.getDigits(symbol);
         if (!digits.length) return;
         const digit = digits[digits.length - 1];
+        // The gate reads this tick first, so nothing is bought on a contract it has just shut.
+        const card = cards.find(c => c.symbol === symbol);
+        card?.cells.forEach(cell => gate.tick(cellKey(symbol, cell.contractId), canLoad(cell), digits, cell.winners));
+        oneShot.check();
         oneShot.onTick(symbol, digit);
-        record.onTick(symbol, digit);
+        record.onTick(symbol, digit, Boolean(card && leadSteady(card)?.open));
         cards = cards.map(card =>
             card.symbol === symbol
                 ? {
@@ -126,6 +157,16 @@ function start() {
 
 export const engine = {
     getSnapshot: () => snapshot,
+    setGuard(on: boolean) {
+        guard = on;
+        try {
+            window.localStorage.setItem(GUARD_KEY, on ? 'on' : 'off');
+        } catch {
+            /* remembering the choice is optional */
+        }
+        oneShot.check();
+        publish();
+    },
     subscribe(listener: () => void) {
         listeners.add(listener);
         stopCore ??= start();

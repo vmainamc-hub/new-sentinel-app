@@ -16,13 +16,32 @@ export type SignalEvent = {
     status: 'waiting' | 'entered' | 'won' | 'lost' | 'expired';
     waited: number;
     result: number | null;
+    /** Whether the steady gate was open when the entry digit printed. */
+    steady?: boolean;
 };
+
+type Tally = { settled: number; won: number; expected: number };
+export type GateTally = { steady: Tally; held: Tally };
+
+const TALLY_KEY = 'signals.tally';
+const emptyTally = (): GateTally => ({
+    steady: { settled: 0, won: 0, expected: 0 },
+    held: { settled: 0, won: 0, expected: 0 },
+});
+function readTally(): GateTally {
+    try {
+        return JSON.parse(window.localStorage.getItem(TALLY_KEY) ?? 'null') ?? emptyTally();
+    } catch {
+        return emptyTally();
+    }
+}
 
 export class SignalRecord {
     private events: SignalEvent[] = [];
     /** The signal each market is currently showing, so one signal is recorded once. */
     private showing = new Map<string, string>();
     private nextId = 1;
+    private tallied = readTally();
 
     /** Returns the signals that are new in this analysis pass. */
     observe(cards: MarketCard[], now: number): SignalEvent[] {
@@ -54,17 +73,37 @@ export class SignalRecord {
         return fresh;
     }
 
-    onTick(symbol: string, digit: number) {
+    onTick(symbol: string, digit: number, steady = false) {
         this.events = this.events.map(e => {
             if (e.symbol !== symbol) return e;
-            if (e.status === 'entered')
-                return { ...e, status: e.winners.includes(digit) ? 'won' : 'lost', result: digit };
+            if (e.status === 'entered') {
+                const won = e.winners.includes(digit);
+                this.count(e, won);
+                return { ...e, status: won ? 'won' : 'lost', result: digit };
+            }
             if (e.status !== 'waiting') return e;
-            if (digit === e.entryDigit) return { ...e, status: 'entered' };
+            if (digit === e.entryDigit) return { ...e, status: 'entered', steady };
             const waited = e.waited + 1;
             return { ...e, waited, status: waited >= ENTRY_WAIT_TICKS ? 'expired' : 'waiting' };
         });
     }
+
+    /** Running totals that survive a reload, so the gate can be judged on its results. */
+    private count(event: SignalEvent, won: boolean) {
+        const side = event.steady ? 'steady' : 'held';
+        const t = this.tallied[side];
+        this.tallied = {
+            ...this.tallied,
+            [side]: { settled: t.settled + 1, won: t.won + (won ? 1 : 0), expected: t.expected + event.fair / 100 },
+        };
+        try {
+            window.localStorage.setItem(TALLY_KEY, JSON.stringify(this.tallied));
+        } catch {
+            /* the totals then last until the page reloads */
+        }
+    }
+
+    tally = () => this.tallied;
 
     list = () => this.events;
 

@@ -96,7 +96,7 @@ export class OneShot {
     /** Called after every analysis pass. */
     check() {
         if (this.snap.phase === 'armed' && !this.io.stillValid(this.snap.order!))
-            this.cancel('The signal ended before the entry digit printed. Nothing was bought.');
+            this.cancel('The signal ended or was held before the entry digit printed. Nothing was bought.');
     }
 
     onTick(symbol: string, digit: number) {

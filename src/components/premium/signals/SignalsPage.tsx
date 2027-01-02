@@ -13,6 +13,7 @@ import {
 } from './model';
 import { MIN_STAKE } from './one-shot';
 import { type BotForm, lossesBeforeStop, parseSettings, readForm, type Recovery, saveForm } from './settings';
+import { type Steady, STEADY_TICKS } from './steady';
 import './signals.scss';
 
 const STATE_TEXT: Record<CardState, string> = {
@@ -134,11 +135,20 @@ type CardProps = {
     busy: boolean;
     /** Outside the chosen filter: faded, but still in its place. */
     dimmed: boolean;
+    steady: Steady | undefined;
+    guard: boolean;
 };
 
-const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy, dimmed }: CardProps) => {
+const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy, dimmed, steady, guard }: CardProps) => {
     const lead = card.lead;
     const state = stateOf(card);
+    // Why the gate is holding a loadable contract, or nothing when it lets it through.
+    const held =
+        !lead || !canLoad(lead) || !guard || steady?.open
+            ? ''
+            : steady?.rising
+              ? 'Held: losing digits rising'
+              : `Steadying ${steady?.ticks ?? 0} of ${STEADY_TICKS} ticks`;
     return (
         <article className={`sg__card sg__card--${state}${dimmed ? ' sg__card--dim' : ''}`}>
             <header>
@@ -173,19 +183,24 @@ const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy, dimmed }: Card
                     <small className={lead.direction === 'AGAINST' ? 'sg__state--blocked' : undefined}>
                         {lead.direction ? `Structural direction: ${lead.direction}` : '\u00a0'}
                     </small>
+                    <small className={steady?.rising ? 'sg__state--blocked' : undefined}>
+                        {steady?.usual
+                            ? `Losing digits ${steady.now}% now, ${steady.usual}% usual · steady ${steady.ticks} ticks`
+                            : '\u00a0'}
+                    </small>
                     <small>
                         {isSignal(state)
                             ? `Entry digit ${lead.entryDigit}${lead.altDigit === null ? '' : ` · alternative ${lead.altDigit}`}${lead.entryRate === null ? '' : ` · won ${lead.entryRate}% of ${lead.entryRuns} runs`}`
                             : (lead.blockers[0] ?? 'No validated entry digit yet')}
                     </small>
-                    {isSignal(state) && canLoad(lead) ? (
+                    {isSignal(state) && canLoad(lead) && !held ? (
                         <button type='button' className='sg__trade' disabled={busy} onClick={() => onTrade(lead)}>
                             {armed ? `Waiting for ${lead.entryDigit}…` : `Trade on digit ${lead.entryDigit} →`}
                         </button>
                     ) : (
                         <span className='sg__trade sg__trade--space' aria-hidden='true' />
                     )}
-                    {canLoad(lead) ? (
+                    {canLoad(lead) && !held ? (
                         SIGNAL_BOTS[lead.side].map(bot => (
                             <button
                                 key={bot.id}
@@ -199,9 +214,10 @@ const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy, dimmed }: Card
                     ) : (
                         <>
                             <button type='button' className='sg__trade' disabled>
-                                {lead.direction === 'AGAINST'
-                                    ? 'Blocked: direction is against'
-                                    : 'Blocked: cannot load'}
+                                {held ||
+                                    (lead.direction === 'AGAINST'
+                                        ? 'Blocked: direction is against'
+                                        : 'Blocked: cannot load')}
                             </button>
                             <span className='sg__trade sg__trade--space' aria-hidden='true' />
                         </>
@@ -313,6 +329,9 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
                     ))}
                 </div>
                 <div className='sg__tabs'>
+                    <button type='button' aria-pressed={snap.guard} onClick={() => engine.setGuard(!snap.guard)}>
+                        Steady guard {snap.guard ? 'on' : 'off'}
+                    </button>
                     <button
                         type='button'
                         aria-pressed={sound}
@@ -433,6 +452,8 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
                         key={card.symbol}
                         card={card}
                         dimmed={!inFilter(card)}
+                        steady={snap.steady[card.symbol]}
+                        guard={snap.guard}
                         open={open === card.symbol}
                         onOpen={() => setOpen(open === card.symbol ? null : card.symbol)}
                         onTrade={onTrade(card)}
@@ -449,6 +470,16 @@ const SignalsPage = ({ openBotBuilder }: { openBotBuilder: () => void }) => {
                     {settled
                         ? `${won} of ${settled} signals won on paper. A fair feed would give these contracts about ${expected.toFixed(1)}.`
                         : 'Each signal is followed on paper from its entry digit, so you can judge it before staking. Nothing has settled yet.'}
+                </p>
+                <p>
+                    {(['steady', 'held'] as const)
+                        .map(k => {
+                            const t = snap.tally[k];
+                            const name = k === 'steady' ? 'Passed the steady guard' : 'Would have been held';
+                            return `${name}: ${t.won} of ${t.settled} won (fair about ${t.expected.toFixed(1)})`;
+                        })
+                        .join('. ')}
+                    .
                 </p>
                 <ul>
                     {snap.events.map(e => (

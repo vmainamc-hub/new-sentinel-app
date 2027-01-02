@@ -11,6 +11,7 @@ import {
 } from '../model';
 import { OneShot, type OneShotIO, type Order } from '../one-shot';
 import { ENTRY_WAIT_TICKS, SignalRecord } from '../record';
+import { readLosers, STEADY_TICKS, SteadyGate } from '../steady';
 
 const entry = (over: Record<string, unknown> = {}, qualified = true, blockers: string[] = []) =>
     ({
@@ -232,5 +233,41 @@ describe('entry digit from runs', () => {
         const [card] = buildCards([intel], [unvalidated], () => Array(500).fill(3));
         expect(card.lead?.state).toBe('forming');
         expect(EVEN_DIGITS).toContain(card.lead?.entryDigit);
+    });
+});
+
+describe('steady guard', () => {
+    const winners = [3, 4, 5, 6, 7, 8, 9];
+    // Losing digits 0, 1, 2 at their usual 30%.
+    const even = Array.from({ length: 400 }, (_, i) => i % 10);
+    const surge = [...even, ...Array(12).fill(1)];
+
+    it('flags losing digits that are rising, and needs them to settle before clearing', () => {
+        expect(readLosers(even, winners)).toEqual({ now: 30, usual: 30, rising: false });
+        expect(readLosers(surge, winners).rising).toBe(true);
+        const easing = [...even, ...Array(5).fill(1)];
+        expect(readLosers(easing, winners).rising).toBe(false);
+        expect(readLosers(easing, winners, true).rising).toBe(true);
+        expect(readLosers([1, 2, 3], winners).rising).toBe(true);
+    });
+
+    it('opens slowly and shuts at once', () => {
+        const gate = new SteadyGate();
+        for (let i = 1; i < STEADY_TICKS; i++) expect(gate.tick('a', true, even, winners).open).toBe(false);
+        expect(gate.tick('a', true, even, winners).open).toBe(true);
+        gate.check('a', false);
+        expect(gate.read('a')?.open).toBe(false);
+        expect(gate.tick('a', true, even, winners).ticks).toBe(1);
+        expect(gate.tick('a', true, surge, winners)).toMatchObject({ ticks: 0, rising: true });
+    });
+
+    it('keeps separate totals for signals it passed and would have held', () => {
+        window.localStorage.clear();
+        const record = new SignalRecord();
+        record.observe([card()], 1);
+        record.onTick('R_10', 4, true);
+        record.onTick('R_10', 3);
+        expect(record.tally().steady).toMatchObject({ settled: 1, won: 1 });
+        expect(record.tally().held.settled).toBe(0);
     });
 });
