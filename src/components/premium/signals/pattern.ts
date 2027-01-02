@@ -1,10 +1,11 @@
-// PATTERN LAB. Records each load signal (a card's Load button appearing) with the digits that came next, then
-// looks for conditions that did better than a fair feed. It only reads the cards: it never creates, changes or
+// PATTERN LAB. Takes each load signal (a card's Load button appearing), waits for its entry digit, records the
+// runs from there, then looks for conditions that did better than a fair feed. It only reads the cards: it never creates, changes or
 // blocks a signal.
 //
 // A strategy is found on the older two thirds of the journal and checked on the newer third it never saw. Once
 // saved it is judged only on signals that arrive afterwards.
 import localforage from 'localforage';
+import { toRuns } from './entry-runs';
 import { NOW_TICKS, readLosers, USUAL_TICKS } from './steady';
 
 export type Side = 'OVER' | 'UNDER';
@@ -36,14 +37,17 @@ export type Row = {
     side: Side;
     winners: number[];
     features: Features;
-    /** The closing digit of each run that followed: the 2nd, 4th, 6th … of `after`. */
+    /** The closing digit of each run. Run 1 opens on the entry digit: 3 7 2 7 is two runs, 3→7 and 2→7. */
     closes: number[];
     /** Raw material for study outside the app. */
     symbol: string;
     entryDigit: number;
-    /** Up to 30 digits seen when the record started, oldest first. */
+    /** Whether the entry digit has printed, and how many ticks it took. */
+    entered: boolean;
+    waited: number;
+    /** Up to 30 digits before the entry digit, oldest first. */
     before: number[];
-    /** The digits that came next, opening and closing ticks alike. */
+    /** Every digit after the entry digit: the close of run 1, then the open and close of each later run. */
     after: number[];
     /** The card's other figures when the record started. */
     readings: Readings;
@@ -71,8 +75,10 @@ const MIN_CHECK = 20;
 /** Standard errors above fair needed on the unseen signals. */
 const PASS_Z = 2;
 const KEEP = 20000;
-/** Digits recorded after each card: five runs. */
-export const NEXT_TICKS = 10;
+/** Runs recorded from the entry digit. */
+export const RUNS = 10;
+/** A load signal whose entry digit has not printed after this many ticks is dropped. */
+export const ENTRY_WAIT = 50;
 const STRATEGY_KEY = 'signals.strategy';
 
 export function features(input: {
@@ -167,14 +173,6 @@ const READINGS: Array<keyof Readings> = [
     'losingUsual',
 ];
 
-/** Where the entry digit first printed (1 = next tick) and whether the tick after it won. */
-function afterEntry(row: Row): [at: number | '', won: 0 | 1 | ''] {
-    const i = row.after.indexOf(row.entryDigit);
-    if (i < 0) return ['', ''];
-    const next = row.after[i + 1];
-    return [i + 1, next === undefined ? '' : row.winners.includes(next) ? 1 : 0];
-}
-
 /** One line per record. Digit lists are space separated. */
 export function toCsv(rows: Row[]): string {
     const keys = (Object.keys(FEATURE_NAMES) as Array<keyof Features>).filter(k => k !== 'entryDigit');
@@ -185,13 +183,12 @@ export function toCsv(rows: Row[]): string {
         ...keys,
         'entryDigit',
         ...READINGS,
+        'ticksWaited',
         'digitsBefore',
-        'digitsAfter',
+        'runs',
         'closingDigits',
         'runsWon',
-        'runs',
-        'entryDigitAt',
-        'wonAfterEntry',
+        'runsRecorded',
     ];
     const lines = rows.map(r => [
         new Date(r.at).toISOString(),
@@ -200,12 +197,14 @@ export function toCsv(rows: Row[]): string {
         ...keys.map(k => r.features[k]),
         r.entryDigit,
         ...READINGS.map(k => r.readings[k] ?? ''),
+        r.waited,
         r.before.join(' '),
-        r.after.join(' '),
+        toRuns([r.entryDigit, ...r.after])
+            .map(run => run.join('-'))
+            .join(' '),
         r.closes.join(' '),
         r.closes.filter(d => r.winners.includes(d)).length,
         r.closes.length,
-        ...afterEntry(r),
     ]);
     return [head, ...lines].map(l => l.join(',')).join('\n');
 }
@@ -233,7 +232,7 @@ const database = (): RowStore => {
     return { get: () => db.getItem<Row[]>('rows'), set: rows => db.setItem('rows', rows) };
 };
 
-export type NewRow = Omit<Row, 'closes' | 'after'>;
+export type NewRow = Omit<Row, 'closes' | 'after' | 'before' | 'entered' | 'waited'>;
 
 export class Journal {
     private rows: Row[] = [];
@@ -257,30 +256,36 @@ export class Journal {
     }
 
     /**
-     * One new tick on a market. `loadable` is the contract whose Load buttons are showing, or null. A record
-     * starts each time they appear and follows the next digits even if they disappear again.
+     * One new tick on a market. `loadable` is the contract whose Load buttons are showing, or null. A load signal
+     * is followed to the end even if the buttons disappear; meanwhile that market takes no new one.
      */
-    onTick(symbol: string, digit: number, loadable: string | null, card: () => NewRow) {
+    onTick(symbol: string, digits: number[], loadable: string | null, card: () => NewRow) {
+        const digit = digits[digits.length - 1];
         const open = this.watching.get(symbol);
-        if (open) {
-            open.after.push(digit);
-            if (open.after.length % 2 === 0) open.closes.push(digit);
-            if (open.after.length >= NEXT_TICKS) this.finish(symbol);
-        }
+        if (open) this.follow(open, digit, digits);
         if (loadable === null) {
             this.showing.delete(symbol);
-        } else if (this.showing.get(symbol) !== loadable) {
+        } else if (this.showing.get(symbol) !== loadable && !this.watching.has(symbol)) {
             this.showing.set(symbol, loadable);
-            this.finish(symbol);
-            this.watching.set(symbol, { ...card(), closes: [], after: [] });
+            this.watching.set(symbol, { ...card(), entered: false, waited: 0, before: [], closes: [], after: [] });
         }
     }
 
-    private finish(symbol: string) {
-        const row = this.watching.get(symbol);
-        this.watching.delete(symbol);
-        // A record cut short before one whole run says nothing.
-        if (!row || !row.closes.length) return;
+    private follow(row: Row, digit: number, digits: number[]) {
+        if (!row.entered) {
+            if (digit === row.entryDigit) {
+                row.entered = true;
+                row.before = digits.slice(-31, -1);
+            } else if (++row.waited >= ENTRY_WAIT) {
+                this.watching.delete(row.symbol);
+            }
+            return;
+        }
+        row.after.push(digit);
+        // Run 1 closes on the first tick after the entry digit, then every second tick.
+        if (row.after.length % 2 === 1) row.closes.push(digit);
+        if (row.closes.length < RUNS) return;
+        this.watching.delete(row.symbol);
         this.rows = [...this.rows, row].slice(-KEEP);
         this.persist();
     }
@@ -291,9 +296,9 @@ export class Journal {
         void Promise.resolve(this.db.set(this.rows)).catch(() => {});
     }
 
-    /** Ticks will be missed, so keep whole runs already seen and start afresh. */
+    /** Ticks will be missed, so unfinished load signals are dropped rather than recorded short. */
     stop() {
-        [...this.watching.keys()].forEach(symbol => this.finish(symbol));
+        this.watching.clear();
         this.showing.clear();
         this.persist();
     }

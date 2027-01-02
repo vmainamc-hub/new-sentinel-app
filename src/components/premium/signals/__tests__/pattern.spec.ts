@@ -5,6 +5,8 @@ const row = (at: number, entryDigit: number, closes: number[]): Row => ({
     at,
     symbol: 'R_10',
     entryDigit,
+    entered: true,
+    waited: 2,
     before: [1, 2, 3],
     after: closes,
     readings: { score: 80 },
@@ -29,36 +31,49 @@ const memory = (rows: Row[] = []) => {
     return { get: async () => kept, set: (next: Row[]) => (kept = next), kept: () => kept };
 };
 
-const record = (journal: Journal, digits: number[], loadable: string | null) =>
-    digits.forEach(d => journal.onTick('R_10', d, loadable, () => row(1, 4, [])));
+const record = (journal: Journal, digits: number[], loadable: string | null) => {
+    const seen: number[] = [];
+    digits.forEach(d => {
+        seen.push(d);
+        journal.onTick('R_10', seen, loadable, () => row(1, 4, []));
+    });
+};
 
-it('records nothing until a Load button appears, then the next ten digits, once', async () => {
+// Nine more runs after run 1: open 1, close 9.
+const nineRuns = Array.from({ length: 9 }, () => [1, 9]).flat();
+
+it('waits for the entry digit, then records ten runs from it', async () => {
     const db = memory();
     const journal = new Journal(db);
     await journal.ready;
     record(journal, [1, 2, 3], null);
     expect(journal.current()).toHaveLength(0);
-    record(journal, [5, 7, 0, 9, 0, 1, 2, 3, 4, 5, 6], 'Over 2');
-    expect(journal.list()[0].after).toEqual([7, 0, 9, 0, 1, 2, 3, 4, 5, 6]);
-    expect(journal.list()[0].closes).toEqual([0, 0, 2, 4, 6]);
-    // The button is still showing, so it is the same load signal.
+    record(journal, [5, 6, 7], 'Over 2');
+    expect(journal.current()[0]).toMatchObject({ entered: false, after: [] });
+    record(journal, [4, 7, ...nineRuns.slice(0, -1)], 'Over 2');
+    expect(journal.list()).toHaveLength(0);
+    record(journal, [0], 'Over 2');
+    expect(journal.list()[0].closes).toEqual([7, 9, 9, 9, 9, 9, 9, 9, 9, 0]);
+    expect(journal.list()[0].after).toHaveLength(19);
+    expect(toCsv(journal.list())).toContain('4-7 1-9');
+    // The button never went away, so it is the same load signal.
     record(journal, [1, 2], 'Over 2');
     expect(journal.current()).toHaveLength(0);
     expect(db.kept()).toHaveLength(1);
 });
 
-it('follows the digits after the button goes, and keeps earlier rows on reload', async () => {
+it('follows a load signal after the button goes, and never saves one cut short', async () => {
     const db = memory([row(0, 4, [9])]);
     const journal = new Journal(db);
     await journal.ready;
     record(journal, [5], 'Over 2');
-    record(journal, [7, 8, 9], null);
+    record(journal, [4, 7, 8, 9], null);
     expect(journal.current()[0].after).toEqual([7, 8, 9]);
-    record(journal, [1], 'Over 2');
-    expect(journal.list()).toHaveLength(2);
-    expect(journal.list()[1].after).toEqual([7, 8, 9, 1]);
     journal.stop();
-    expect(db.kept()).toHaveLength(2);
+    expect(journal.list()).toHaveLength(1);
+    expect(db.kept()).toHaveLength(1);
+    record(journal, [5, ...Array(60).fill(6)], 'Over 2');
+    expect(journal.current()).toHaveLength(0);
 });
 
 it('trusts a pattern only when it also holds on signals it was not found on', () => {
@@ -91,6 +106,5 @@ it('judges a saved strategy only on later signals', () => {
         '1 2 3',
         '3',
     ]);
-    // The 9 after nothing: the entry digit 4 never printed.
-    expect([cell('entryDigitAt'), cell('wonAfterEntry')]).toEqual(['', '']);
+    expect(cell('ticksWaited')).toBe('2');
 });

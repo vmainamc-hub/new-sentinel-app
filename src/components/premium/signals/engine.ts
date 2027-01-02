@@ -138,13 +138,12 @@ function analyse() {
 function recordCard(card: MarketCard, lead: Cell, digits: number[]) {
     const steady = leadSteady(card);
     const loadable = canLoad(lead) && (!guard || steady?.open) ? lead.label : null;
-    journal.onTick(card.symbol, digits[digits.length - 1], loadable, () => ({
+    journal.onTick(card.symbol, digits, loadable, () => ({
         at: Date.now(),
         side: lead.side,
         winners: lead.winners,
         symbol: card.symbol,
         entryDigit: lead.entryDigit!,
-        before: digits.slice(-30),
         readings: {
             score: lead.score,
             rank: lead.rank,

@@ -7,8 +7,8 @@ import {
     findStrategy,
     forward,
     MIN_SIGNALS,
-    NEXT_TICKS,
     type Row,
+    RUNS,
     type Score,
     score,
     type Side,
@@ -92,11 +92,14 @@ const Recorded = ({ row, name }: { row: Row; name: string }) => (
             {name} · {row.features.contract} · {row.features.status}
         </span>
         <span className='sg__next'>
-            {row.after.map((d, i) => (
-                <b key={i} className={`sg__state--${row.winners.includes(d) ? 'ready' : 'blocked'}`}>
-                    {d}
-                </b>
-            ))}
+            {!row.entered
+                ? `waiting for ${row.entryDigit}`
+                : toRuns([row.entryDigit, ...row.after]).map(([a, b], i) => (
+                      <span key={i} className={`sg__run sg__run--${row.winners.includes(b) ? 'win' : 'loss'}`}>
+                          {a}
+                          <b>{b}</b>
+                      </span>
+                  ))}
         </span>
     </li>
 );
@@ -142,8 +145,9 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
             <section className='sg__record'>
                 <h2>Study the load signals</h2>
                 <p>
-                    {rows.length} load signals saved. Each time a card&apos;s Load button appears, the next {NEXT_TICKS}{' '}
-                    digits are recorded. Keep the Signals page open to collect more.
+                    {rows.length} load signals saved. After a card&apos;s Load button appears, the lab waits for the
+                    entry digit, then records {RUNS} runs. Run 1 opens on the entry digit. Keep the Signals page open to
+                    collect more.
                 </p>
                 <div className='sg__tabs'>
                     <button type='button' disabled={!rows.length} onClick={download}>
