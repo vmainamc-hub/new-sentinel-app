@@ -14,7 +14,7 @@ import {
 import { MIN_STAKE } from './one-shot';
 import PatternLab from './PatternLab';
 import { type BotForm, lossesBeforeStop, parseSettings, readForm, type Recovery, saveForm } from './settings';
-import { type Steady, STEADY_TICKS } from './steady';
+import { mayLoad, type Steady, STEADY_TICKS } from './steady';
 import './signals.scss';
 
 const STATE_TEXT: Record<CardState, string> = {
@@ -145,11 +145,13 @@ const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy, dimmed, steady
     const state = stateOf(card);
     // Why the gate is holding a loadable contract, or nothing when it lets it through.
     const held =
-        !lead || !canLoad(lead) || !guard || steady?.open
+        !lead || !canLoad(lead) || mayLoad(steady, guard)
             ? ''
-            : steady?.rising
-              ? 'Held: losing digits rising'
-              : `Steadying ${steady?.ticks ?? 0} of ${STEADY_TICKS} ticks`;
+            : !steady?.climbing
+              ? `Held: digits ${lead.side === 'OVER' ? '4–9' : '0–5'} not rising`
+              : steady.rising
+                ? 'Held: losing digits rising'
+                : `Steadying ${steady?.ticks ?? 0} of ${STEADY_TICKS} ticks`;
     return (
         <article className={`sg__card sg__card--${state}${dimmed ? ' sg__card--dim' : ''}`}>
             <header>
@@ -187,6 +189,11 @@ const Card = ({ card, open, onOpen, onTrade, onLoad, armed, busy, dimmed, steady
                     <small className={steady?.rising ? 'sg__state--blocked' : undefined}>
                         {steady?.usual
                             ? `Losing digits ${steady.now}% now, ${steady.usual}% usual · steady ${steady.ticks} ticks`
+                            : '\u00a0'}
+                    </small>
+                    <small>
+                        {steady?.winningUsual
+                            ? `Digits ${lead.side === 'OVER' ? '4–9' : '0–5'}: ${steady.winningNow}% now, ${steady.winningUsual}% usual`
                             : '\u00a0'}
                     </small>
                     <small>

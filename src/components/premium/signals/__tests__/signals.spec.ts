@@ -11,7 +11,7 @@ import {
 } from '../model';
 import { OneShot, type OneShotIO, type Order } from '../one-shot';
 import { ENTRY_WAIT_TICKS, SignalRecord } from '../record';
-import { readLosers, STEADY_TICKS, SteadyGate } from '../steady';
+import { mayLoad, readLosers, readWinning, STEADY_TICKS, SteadyGate } from '../steady';
 
 const entry = (over: Record<string, unknown> = {}, qualified = true, blockers: string[] = []) =>
     ({
@@ -253,11 +253,13 @@ describe('steady guard', () => {
 
     it('opens slowly and shuts at once', () => {
         const gate = new SteadyGate();
-        for (let i = 1; i < STEADY_TICKS; i++) expect(gate.tick('a', true, even, winners).open).toBe(false);
-        expect(gate.tick('a', true, even, winners).open).toBe(true);
+        // Losing digits stay at 30% while digits 4–9 rise from 60% to 70%.
+        const climbing = [...even, ...Array.from({ length: 50 }, (_, i) => [0, 1, 2, 4, 5, 6, 7, 8, 9, 4][i % 10])];
+        for (let i = 1; i < STEADY_TICKS; i++) expect(gate.tick('a', true, climbing, winners).open).toBe(false);
+        expect(gate.tick('a', true, climbing, winners).open).toBe(true);
         gate.check('a', false);
         expect(gate.read('a')?.open).toBe(false);
-        expect(gate.tick('a', true, even, winners).ticks).toBe(1);
+        expect(gate.tick('a', true, climbing, winners).ticks).toBe(1);
         expect(gate.tick('a', true, surge, winners)).toMatchObject({ ticks: 0, rising: true });
     });
 
@@ -269,5 +271,22 @@ describe('steady guard', () => {
         record.onTick('R_10', 3);
         expect(record.tally().steady).toMatchObject({ settled: 1, won: 1 });
         expect(record.tally().held.settled).toBe(0);
+    });
+
+    it('requires digits 4–9 for Over, and 0–5 for Under, to be rising', () => {
+        const over = [3, 4, 5, 6, 7, 8, 9];
+        const under = [0, 1, 2, 3, 4, 5, 6];
+        const feed = (older: number, newer: number) => [...Array(250).fill(older), ...Array(50).fill(newer)];
+        expect(readWinning(feed(1, 7), over)).toMatchObject({ winningNow: 100, climbing: true });
+        // Digit 3 wins Over 2 but is not one of 4–9.
+        expect(readWinning(feed(1, 3), over).climbing).toBe(false);
+        expect(readWinning(feed(7, 1), under).climbing).toBe(true);
+        expect(readWinning(feed(1, 7), under).climbing).toBe(false);
+        expect(readWinning(feed(7, 7), over).climbing).toBe(false);
+
+        const gate = new SteadyGate();
+        const flat = gate.tick('flat', true, feed(1, 1), over);
+        expect(mayLoad(flat, false)).toBe(false);
+        expect(mayLoad(gate.tick('up', true, feed(1, 7), over), false)).toBe(true);
     });
 });

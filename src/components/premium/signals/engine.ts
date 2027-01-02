@@ -10,7 +10,7 @@ import { buildCards, canLoad, type Cell, isSignal, type MarketCard, tickSeconds 
 import { OneShot } from './one-shot';
 import { features, Journal, type Row, type Side, type Strategy } from './pattern';
 import { type SignalEvent, SignalRecord } from './record';
-import { type Steady, SteadyGate } from './steady';
+import { mayLoad, type Steady, SteadyGate } from './steady';
 
 const REFRESH_MS = 2000;
 const GUARD_KEY = 'signals.guard';
@@ -82,7 +82,7 @@ export const oneShot = new OneShot({
             canLoad(lead) &&
             lead.label === order.label &&
             lead.entryDigit === order.entryDigit &&
-            (!guard || gate.read(cellKey(order.symbol, lead.contractId))?.open) &&
+            mayLoad(gate.read(cellKey(order.symbol, lead.contractId)), guard) &&
             apexCore.getStatus() === 'live'
         );
     },
@@ -137,7 +137,7 @@ function analyse() {
 /** Pattern lab: a Load button appearing is recorded with the digits that follow. */
 function recordCard(card: MarketCard, lead: Cell, digits: number[]) {
     const steady = leadSteady(card);
-    const loadable = canLoad(lead) && (!guard || steady?.open) ? lead.label : null;
+    const loadable = canLoad(lead) && mayLoad(steady, guard) ? lead.label : null;
     journal.onTick(card.symbol, digits, loadable, () => ({
         at: Date.now(),
         side: lead.side,
