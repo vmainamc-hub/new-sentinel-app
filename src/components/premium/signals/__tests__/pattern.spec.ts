@@ -3,6 +3,11 @@ import { features, findStrategy, forward, Journal, MIN_SIGNALS, type Row, score,
 const winners = [3, 4, 5, 6, 7, 8, 9];
 const row = (at: number, entryDigit: number, closes: number[]): Row => ({
     at,
+    symbol: 'R_10',
+    entryDigit,
+    before: [1, 2, 3],
+    after: closes,
+    readings: { score: 80 },
     side: 'OVER',
     winners,
     closes,
@@ -20,12 +25,13 @@ beforeEach(() => window.localStorage.clear());
 
 it('follows three back-to-back runs from the entry digit', () => {
     const journal = new Journal();
-    journal.enter('R_10', { ...row(1, 4, []), at: 1 });
+    journal.enter(row(1, 4, []));
     [7, 0, 9, 0].forEach(d => journal.onTick('R_10', d));
     journal.onTick('R_25', 1);
     expect(journal.list()).toHaveLength(0);
     journal.onTick('R_10', 1);
     expect(journal.list()[0].closes).toEqual([7, 9, 1]);
+    expect(journal.list()[0].after).toEqual([7, 0, 9, 0, 1]);
     expect(new Journal().list()).toHaveLength(1);
 });
 
@@ -48,5 +54,15 @@ it('judges a saved strategy only on later signals', () => {
     const saved = { side: 'OVER' as const, conditions: [{ key: 'entryDigit' as const, value: '4' }], savedAt: 5 };
     expect(forward(rows, saved)).toMatchObject({ signals: 1, runs: 3, wins: 2 });
     expect(score(rows).runs).toBe(9);
-    expect(toCsv(rows).split('\n')).toHaveLength(4);
+    const [head, first, ...rest] = toCsv(rows).split('\n');
+    expect(rest).toHaveLength(2);
+    const cell = (name: string) => first.split(',')[head.split(',').indexOf(name)];
+    expect(head.split(',')).toHaveLength(first.split(',').length);
+    expect([cell('symbol'), cell('entryDigit'), cell('score'), cell('digitsBefore'), cell('runsWon')]).toEqual([
+        'R_10',
+        '4',
+        '80',
+        '1 2 3',
+        '3',
+    ]);
 });

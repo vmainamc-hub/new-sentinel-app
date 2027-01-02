@@ -147,7 +147,23 @@ function start() {
         const open = Boolean(card && leadSteady(card)?.open);
         record.onTick(symbol, digit, open).forEach(event => {
             const side: Side = event.label.startsWith('Over') ? 'OVER' : 'UNDER';
-            journal.enter(symbol, {
+            const lead = card?.lead;
+            const same = lead?.label === event.label ? lead : undefined;
+            const steady = same && leadSteady(card!);
+            journal.enter({
+                symbol,
+                entryDigit: event.entryDigit,
+                before: digits.slice(-31, -1),
+                readings: {
+                    state: same?.state,
+                    score: same?.score,
+                    rank: same?.rank,
+                    direction: same?.direction,
+                    recent: same?.recent,
+                    entryRate: same?.entryRate,
+                    losingNow: steady?.now,
+                    losingUsual: steady?.usual,
+                },
                 at: Date.now(),
                 side,
                 winners: event.winners,

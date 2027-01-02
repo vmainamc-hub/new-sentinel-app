@@ -19,6 +19,17 @@ export type Features = {
     guard: 'passed' | 'held';
 };
 
+export type Readings = {
+    state?: string;
+    score?: number;
+    rank?: number;
+    direction?: string | null;
+    recent?: number | null;
+    entryRate?: number | null;
+    losingNow?: number;
+    losingUsual?: number;
+};
+
 export type Row = {
     at: number;
     side: Side;
@@ -26,6 +37,15 @@ export type Row = {
     features: Features;
     /** The closing digit of each of the runs that followed the entry digit. */
     closes: number[];
+    /** Raw material for study outside the app. */
+    symbol: string;
+    entryDigit: number;
+    /** Up to 30 digits before the entry digit, oldest first. */
+    before: number[];
+    /** Every digit after it, opening and closing ticks alike. */
+    after: number[];
+    /** What the card said about the signal when its entry digit printed. */
+    readings: Readings;
 };
 
 export const FEATURE_NAMES: Record<keyof Features, string> = {
@@ -48,7 +68,7 @@ const MIN_FOUND = 40;
 const MIN_CHECK = 20;
 /** Standard errors above fair needed on the unseen signals. */
 const PASS_Z = 2;
-const KEEP = 2000;
+const KEEP = 3000;
 const JOURNAL_KEY = 'signals.journal';
 const STRATEGY_KEY = 'signals.strategy';
 
@@ -132,15 +152,45 @@ export function findStrategy(rows: Row[], side: Side): Finding | null {
 export const forward = (rows: Row[], s: Strategy) =>
     score(rows.filter(r => r.side === s.side && r.at > s.savedAt && matches(r.features, s.conditions)));
 
+const READINGS: Array<keyof Readings> = [
+    'state',
+    'score',
+    'rank',
+    'direction',
+    'recent',
+    'entryRate',
+    'losingNow',
+    'losingUsual',
+];
+
+/** One line per signal. Digit lists are space separated. */
 export function toCsv(rows: Row[]): string {
-    const keys = Object.keys(FEATURE_NAMES) as Array<keyof Features>;
-    const head = ['time', 'side', ...keys, 'closing digits', 'runs won'];
+    const keys = (Object.keys(FEATURE_NAMES) as Array<keyof Features>).filter(k => k !== 'entryDigit');
+    const head = [
+        'time',
+        'symbol',
+        'side',
+        ...keys,
+        'entryDigit',
+        ...READINGS,
+        'digitsBefore',
+        'digitsAfter',
+        'closingDigits',
+        'runsWon',
+        'runs',
+    ];
     const lines = rows.map(r => [
         new Date(r.at).toISOString(),
+        r.symbol,
         r.side,
         ...keys.map(k => r.features[k]),
+        r.entryDigit,
+        ...READINGS.map(k => r.readings[k] ?? ''),
+        r.before.join(' '),
+        r.after.join(' '),
         r.closes.join(' '),
         r.closes.filter(d => r.winners.includes(d)).length,
+        r.closes.length,
     ]);
     return [head, ...lines].map(l => l.join(',')).join('\n');
 }
@@ -160,7 +210,7 @@ const store = (key: string, value: unknown) => {
     }
 };
 
-type Open = Omit<Row, 'closes'> & { symbol: string; ticks: number; closes: number[] };
+type Open = { row: Row };
 
 export class Journal {
     private rows: Row[] = load<Row[]>(JOURNAL_KEY, []);
@@ -168,28 +218,21 @@ export class Journal {
     private saved: Strategy[] = load<Strategy[]>(STRATEGY_KEY, []);
 
     /** Call when a signal's entry digit has just printed. */
-    enter(symbol: string, row: Omit<Row, 'closes'>) {
-        this.open.push({ ...row, symbol, ticks: 0, closes: [] });
+    enter(row: Omit<Row, 'closes' | 'after'>) {
+        this.open.push({ row: { ...row, closes: [], after: [] } });
     }
 
     /** Runs are back to back: the closing digit is the 1st, 3rd, 5th … tick after the entry digit. */
     onTick(symbol: string, digit: number) {
-        this.open.forEach(o => {
-            if (o.symbol !== symbol) return;
-            o.ticks += 1;
-            if (o.ticks % 2 === 1) o.closes.push(digit);
+        this.open.forEach(({ row }) => {
+            if (row.symbol !== symbol) return;
+            row.after.push(digit);
+            if (row.after.length % 2 === 1) row.closes.push(digit);
         });
-        const done = this.open.filter(o => o.closes.length >= ENTRY_RUNS);
+        const done = this.open.filter(o => o.row.closes.length >= ENTRY_RUNS);
         if (!done.length) return;
-        this.open = this.open.filter(o => o.closes.length < ENTRY_RUNS);
-        const rows = done.map(({ at, side, winners, features: f, closes }) => ({
-            at,
-            side,
-            winners,
-            features: f,
-            closes,
-        }));
-        this.rows = [...this.rows, ...rows].slice(-KEEP);
+        this.open = this.open.filter(o => o.row.closes.length < ENTRY_RUNS);
+        this.rows = [...this.rows, ...done.map(o => o.row)].slice(-KEEP);
         store(JOURNAL_KEY, this.rows);
     }
 

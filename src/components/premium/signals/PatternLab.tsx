@@ -105,9 +105,12 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
         const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv' }));
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'signal-patterns.csv';
+        a.download = `signal-patterns-${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(url);
+        a.remove();
+        // Some phone browsers read the file after the click returns.
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
 
     return (
@@ -120,6 +123,18 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
                     {rows.length} signals recorded, each followed for {ENTRY_RUNS} runs from its entry digit. Keep the
                     Signals page open to collect more.
                 </p>
+                <div className='sg__tabs'>
+                    <button type='button' disabled={!rows.length} onClick={download}>
+                        Download all data (CSV)
+                    </button>
+                    <button
+                        type='button'
+                        disabled={!rows.length}
+                        onClick={() => window.confirm('Delete every recorded signal?') && engine.clearJournal()}
+                    >
+                        Clear records
+                    </button>
+                </div>
                 {rows.length > 0 && (
                     <div className='sg__scroll'>
                         <table className='sg__table'>
@@ -151,18 +166,6 @@ const PatternLab = ({ snap }: { snap: EngineSnapshot }) => {
                         </table>
                     </div>
                 )}
-                <div className='sg__tabs'>
-                    <button type='button' disabled={!rows.length} onClick={download}>
-                        Download CSV
-                    </button>
-                    <button
-                        type='button'
-                        disabled={!rows.length}
-                        onClick={() => window.confirm('Delete every recorded signal?') && engine.clearJournal()}
-                    >
-                        Clear records
-                    </button>
-                </div>
             </section>
 
             <section className='sg__record'>
